@@ -38,8 +38,10 @@ def main(path):
   deps = deployments()
   cfg = {
       "model_list": [{"model_name": n, "litellm_params": dict(p)} for n in NAMES for p in deps],
-      "router_settings": {"routing_strategy": "simple-shuffle", "num_retries": 8, "retry_after": 15,
-                          "allowed_fails": 2, "cooldown_time": 60},
+      # no cooldowns: one upstream with a bogus rate-limit reset (a timestamp read as seconds) must never lock the
+      # only route for days; rate limits are absorbed by retries here and by backoff in ci/noauth_shim.py
+      "router_settings": {"routing_strategy": "simple-shuffle", "num_retries": 10, "retry_after": 20,
+                          "disable_cooldowns": True},
       "litellm_settings": {"drop_params": True, "request_timeout": 900, "num_retries": 8},
       "general_settings": {"master_key": "os.environ/MODEL_PROXY_KEY"},
   }

@@ -1,7 +1,7 @@
 # Copyright 2026 Ta-Yoshua Lubuimi (DJO² IA). Licensed under the Apache License, Version 2.0.
 """Local pass-through to an anonymous OpenAI-compatible endpoint: drops the Authorization header
 (LiteLLM always sends one; OVH AI Endpoints' anonymous access refuses any key) and streams the reply back."""
-import http.client, sys, urllib.parse
+import http.client, random, sys, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UP = urllib.parse.urlsplit(sys.argv[2])  # e.g. https://oai.endpoints.kepler.ai.cloud.ovh.net/v1
@@ -16,10 +16,31 @@ class H(BaseHTTPRequestHandler):
   def _go(self, method):
     body = self.rfile.read(int(self.headers.get("content-length") or 0)) if method == "POST" else None
     path = UP.path.rstrip("/") + self.path.removeprefix("/v1")
-    conn = http.client.HTTPSConnection(UP.hostname, UP.port or 443, timeout=900)
     hdrs = {"content-type": self.headers.get("content-type", "application/json"), "accept": "*/*"}
-    conn.request(method, path, body=body, headers=hdrs)
-    r = conn.getresponse()
+    # anonymous access is rate limited: wait and retry 429/5xx here (up to ~10 min) instead of failing the agent
+    deadline, wait = time.time() + 600, 5.0
+    while True:
+      conn = http.client.HTTPSConnection(UP.hostname, UP.port or 443, timeout=900)
+      try:
+        conn.request(method, path, body=body, headers=hdrs)
+        r = conn.getresponse()
+      except OSError:
+        r = None
+      if r is not None and r.status not in (429, 500, 502, 503, 504):
+        break
+      if time.time() + wait > deadline:
+        if r is None:
+          self.send_error(502); return
+        break
+      if r is not None:
+        try:
+          ra = float(r.getheader("retry-after") or 0)
+        except ValueError:
+          ra = 0
+        r.read(); conn.close()
+        wait = min(max(wait, ra if 0 < ra <= 120 else wait), 120)
+      sys.stderr.write(f"upstream busy ({r.status if r else 'error'}), retry in {wait:.0f}s\n")
+      time.sleep(wait + random.uniform(0, 3)); wait = min(wait * 1.6, 120)
     self.send_response(r.status)
     for k, v in r.getheaders():
       if k.lower() not in ("transfer-encoding", "connection", "content-length", "content-encoding"):
