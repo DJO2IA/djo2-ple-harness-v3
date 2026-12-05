@@ -57,19 +57,17 @@ jobs:
         run: uv tool install harbor==0.20.0 --with websockets
       - name: Start model proxy (gpt-oss-120b over free endpoints)
         env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
-          SAMBANOVA_API_KEY: ${{ secrets.SAMBANOVA_API_KEY }}
           SCALEWAY_API_KEY: ${{ secrets.SCALEWAY_API_KEY }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           KEY=$(openssl rand -hex 24); echo "::add-mask::$KEY"; echo "MODEL_PROXY_KEY=$KEY" >> "$GITHUB_ENV"
           export MODEL_PROXY_KEY=$KEY
           nohup python3 entry/ci/noauth_shim.py 4100 https://oai.endpoints.kepler.ai.cloud.ovh.net/v1 > /tmp/shim.log 2>&1 &
           python3 entry/ci/proxy_config.py /tmp/proxy.yaml
           nohup uv run --no-project --python 3.11 --with 'litellm[proxy]==1.90.0' litellm --config /tmp/proxy.yaml \
-            --host 0.0.0.0 --port 4000 > /tmp/proxy.log 2>&1 &
+            --host 127.0.0.1 --port 4001 > /tmp/proxy.log 2>&1 &
+          nohup python3 entry/ci/sanitize_proxy.py 4000 4001 > /tmp/sanitize.log 2>&1 &
           for i in $(seq 90); do curl -fsS -o /dev/null http://localhost:4000/health/liveliness && break; sleep 2; done
           curl -fsS http://localhost:4000/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \
             -d '{"model":"gpt-oss-120b","messages":[{"role":"user","content":"Reply with OK"}],"max_tokens":256}' -o /tmp/probe.json \
@@ -78,7 +76,6 @@ jobs:
       - name: Run task with the official eval/run.py
         working-directory: kit
         env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           MODEL_PROXY_URL: http://localhost:4000
         run: |
           test -n "$HF_TOKEN" || { echo "::error::HF_TOKEN secret missing (dataset access)"; exit 1; }

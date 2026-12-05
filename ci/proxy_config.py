@@ -3,9 +3,9 @@
 from free gpt-oss-120b endpoints, for local dev-set runs only. The official evaluation uses Google's own proxy.
 
 Always included: OVH AI Endpoints anonymous access (no key). Optional, if the secret is set:
-NVIDIA_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY,
-SAMBANOVA_API_KEY (free tier, never a card), SCALEWAY_API_KEY (free quota).
-(HF Inference Providers left out: its free credits run out and it then answers 402.)
+GROQ_API_KEY, CEREBRAS_API_KEY, SCALEWAY_API_KEY (free quota).
+Left out after tests: NVIDIA (gpt-oss-120b retired there, 410), SambaNova (asks for a payment method, 402),
+HF Inference Providers (free credits run out, 402).
 No upstream that may train on prompts (dataset terms: no training, fine-tuning or distillation).
 Judge aliases (`claude-opus-5-5-judge`, `gpt-oss-120b-judge`) go to the same model: local dev scores are an
 approximation; the leaderboard regrades every artifact with its own judge.
@@ -14,10 +14,8 @@ import json, os, sys
 
 UPSTREAMS = [  # (env var for key or None, litellm model, api_base)
     (None, "openai/gpt-oss-120b", "http://127.0.0.1:4100/v1"),  # ci/noauth_shim.py -> OVH anonymous
-    ("NVIDIA_API_KEY", "openai/openai/gpt-oss-120b", "https://integrate.api.nvidia.com/v1"),
     ("GROQ_API_KEY", "openai/openai/gpt-oss-120b", "https://api.groq.com/openai/v1"),
     ("CEREBRAS_API_KEY", "openai/gpt-oss-120b", "https://api.cerebras.ai/v1"),
-    ("SAMBANOVA_API_KEY", "openai/gpt-oss-120b", "https://api.sambanova.ai/v1"),
     ("SCALEWAY_API_KEY", "openai/gpt-oss-120b", "https://api.scaleway.ai/v1"),
 ]
 NAMES = ["gpt-oss-120b", "gpt-oss-120b-judge", "claude-opus-5-5-judge"]
