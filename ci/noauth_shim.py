@@ -17,8 +17,9 @@ class H(BaseHTTPRequestHandler):
     body = self.rfile.read(int(self.headers.get("content-length") or 0)) if method == "POST" else None
     path = UP.path.rstrip("/") + self.path.removeprefix("/v1")
     hdrs = {"content-type": self.headers.get("content-type", "application/json"), "accept": "*/*"}
-    # anonymous access is rate limited: wait and retry 429/5xx here (up to ~10 min) instead of failing the agent
-    deadline, wait = time.time() + 600, 5.0
+    # anonymous access is rate limited: wait briefly and retry 429/5xx here (up to ~2 min), then hand the error
+    # back so the router can try another host and the harness can retry, instead of one call hanging for long
+    deadline, wait = time.time() + 120, 5.0
     while True:
       conn = http.client.HTTPSConnection(UP.hostname, UP.port or 443, timeout=900)
       try:
@@ -38,9 +39,9 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
           ra = 0
         r.read(); conn.close()
-        wait = min(max(wait, ra if 0 < ra <= 120 else wait), 120)
+        wait = min(max(wait, ra if 0 < ra <= 60 else wait), 60)
       sys.stderr.write(f"upstream busy ({r.status if r else 'error'}), retry in {wait:.0f}s\n")
-      time.sleep(wait + random.uniform(0, 3)); wait = min(wait * 1.6, 120)
+      time.sleep(wait + random.uniform(0, 3)); wait = min(wait * 1.6, 60)
     self.send_response(r.status)
     for k, v in r.getheaders():
       if k.lower() not in ("transfer-encoding", "connection", "content-length", "content-encoding"):

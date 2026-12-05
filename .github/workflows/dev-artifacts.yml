@@ -160,4 +160,4 @@ jobs:
           git add -A artifacts
           git diff --cached --quiet && { echo "nothing to commit"; exit 0; }
           git -c user.name="DJO2 IA" -c user.email="s4ztz4bnf6@users.noreply.github.com" commit -m "dev artifacts (eval/run.py, gpt-oss-120b)"
-          git push origin HEAD:main
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 10; done

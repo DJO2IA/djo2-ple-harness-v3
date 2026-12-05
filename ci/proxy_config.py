@@ -27,7 +27,7 @@ def deployments():
     if env and not os.environ.get(env):
       continue
     params = {"model": model, "api_base": base, "api_key": f"os.environ/{env}" if env else "none",
-              "timeout": 900, "stream_timeout": 900}
+              "timeout": 600, "stream_timeout": 300}
     out.append(params)
   return out
 
@@ -38,9 +38,9 @@ def main(path):
       "model_list": [{"model_name": n, "litellm_params": dict(p)} for n in NAMES for p in deps],
       # no cooldowns: one upstream with a bogus rate-limit reset (a timestamp read as seconds) must never lock the
       # only route for days; rate limits are absorbed by retries here and by backoff in ci/noauth_shim.py
-      "router_settings": {"routing_strategy": "simple-shuffle", "num_retries": 10, "retry_after": 20,
+      "router_settings": {"routing_strategy": "simple-shuffle", "num_retries": 4, "retry_after": 10,
                           "disable_cooldowns": True},
-      "litellm_settings": {"drop_params": True, "request_timeout": 900, "num_retries": 8},
+      "litellm_settings": {"drop_params": True, "request_timeout": 600, "num_retries": 4},
       "general_settings": {"master_key": "os.environ/MODEL_PROXY_KEY"},
   }
   with open(path, "w") as f:
