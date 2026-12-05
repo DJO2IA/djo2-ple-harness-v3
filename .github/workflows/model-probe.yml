@@ -1,0 +1,45 @@
+# Copyright 2026 Ta-Yoshua Lubuimi (DJO² IA). Licensed under the Apache License, Version 2.0.
+# Which competition models answer for free through the Gemini API key (free tier, no billing)?
+# Tests a tool call through the OpenAI-compatible endpoint, as the harness uses it. Prints no secrets.
+name: model-probe
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe models
+        env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.error
+          K = os.environ["GEMINI_API_KEY"]; B = "https://generativelanguage.googleapis.com/v1beta"
+          def get(u):
+              return json.load(urllib.request.urlopen(urllib.request.Request(u, headers={"x-goog-api-key": K}), timeout=30))
+          names = []
+          tok = ""
+          while True:
+              d = get(f"{B}/models?pageSize=1000" + (f"&pageToken={tok}" if tok else ""))
+              names += [m["name"].split("/",1)[1] for m in d.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
+              tok = d.get("nextPageToken")
+              if not tok: break
+          print("AVAILABLE:", ", ".join(sorted(names)))
+          want = ["gemini-4-argon","gemini-4-carbon","gemini-4-neon","gemini-4-hydrogen","gemini-3.8-flash",
+                  "gemini-3.1-pro-preview","gemma-4-26b-a4b-it","gemini-flash-latest","gemini-pro-latest"]
+          tool = [{"type":"function","function":{"name":"write_file","description":"Write a file","parameters":{"type":"object",
+                   "properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}}]
+          for m in want:
+              body = {"model": m, "messages":[{"role":"user","content":"Create /app/hello.txt containing HELLO using the tool."}], "tools": tool}
+              r = urllib.request.Request(f"{B}/openai/chat/completions", json.dumps(body).encode(),
+                                         {"content-type":"application/json","authorization":"Bearer "+K})
+              t = time.time()
+              try:
+                  out = json.load(urllib.request.urlopen(r, timeout=120))
+                  msg = out["choices"][0]["message"]
+                  calls = [c["function"]["name"] for c in msg.get("tool_calls") or []]
+                  print(f"OK   {m:24s} {time.time()-t:5.1f}s tool_calls={calls} model={out.get('model')}")
+              except urllib.error.HTTPError as e:
+                  print(f"FAIL {m:24s} HTTP {e.code}: {e.read().decode()[:160]}")
+              except Exception as e:
+                  print(f"FAIL {m:24s} {type(e).__name__}: {str(e)[:160]}")
+          PY

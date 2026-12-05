@@ -1,0 +1,9 @@
+DJO² IA PLE Harness
+Copyright 2026 Ta-Yoshua Lubuimi (DJO² IA · DJO² IA Autonomous Holdings LLC, Mannheim, Germany)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It is derived from the "custom-openai" sample submission of the PLE Competition Kit
+(https://github.com/google-research/ple), Copyright 2026 Google LLC, Apache License 2.0.
+taskbridge.py is used unchanged from that kit. serve.py is modified: DJO² ledger-first
+method, grading-aware engineering instructions and a verification gate before the final answer.

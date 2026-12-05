@@ -1,0 +1,52 @@
+# Copyright 2026 Ta-Yoshua Lubuimi (DJO² IA). Licensed under the Apache License, Version 2.0.
+# Runs the official PLE `kit check` (Docker build, egress proxy, model, smoke and MCP tasks) against this harness.
+# mode=mock: a scripted test model (no keys, no cost) – tests the harness plumbing end to end.
+name: kit-check
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "mock (scripted test model)"
+        default: mock
+permissions:
+  contents: read
+jobs:
+  kit-check-mock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: harness }
+      - uses: actions/checkout@v4
+        with: { repository: google-research/ple, path: kit }
+      - uses: astral-sh/setup-uv@v6
+      - name: Offline agent-loop tests
+        run: python3 harness/tests/test_agent_loop.py
+      - name: Start scripted test model
+        run: |
+          nohup python3 harness/tests/mock_model.py 8000 "$GITHUB_WORKSPACE/mock.log" > mock.out 2>&1 &
+          sleep 2 && curl -fsS http://localhost:8000/v1/models
+      - name: Prepare entry (exact submission files; model calls go to the test model via MODEL_PROXY_URL)
+        run: |
+          cp -r harness /tmp/entry && rm -rf /tmp/entry/.git /tmp/entry/.github /tmp/entry/tests
+          cd /tmp/entry && git init -q -b main && git add -A && git -c user.name=ci -c user.email=ci@local commit -qm entry
+      - name: kit check
+        working-directory: kit
+        env:
+          MODEL_PROXY_URL: http://localhost:8000
+          MODEL_PROXY_KEY: test-key-not-secret
+        run: uv run python -m kit check /tmp/entry
+      - name: Show test-model log
+        if: always()
+        run: cat mock.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kit-check-logs
+          path: |
+            mock.log
+            kit/**/check.json
+            kit/**/*.log
+          if-no-files-found: ignore

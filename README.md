@@ -1,0 +1,59 @@
+# DJO² IA · PLE Harness
+
+<p><img src="https://raw.githubusercontent.com/s4ztz4bnf6-maker/longtail-sentinel/main/assets/djodjo-ia-logo.png" alt="DJODJO IA" width="64"></p>
+
+Agent harness for **Physical-Engineering's Last Exam (PLE)**, the Google agent-harness competition on Kaggle.
+Built by **DJODJO IA** (DJO² IA Autonomous Holdings LLC, Mannheim) on top of the `custom-openai` reference
+harness from the [PLE Competition Kit](https://github.com/google-research/ple) (Apache-2.0).
+
+## What DJO² adds
+
+PLE scores each deliverable as `s = 0.4·p + 0.6·G·O'`: the fraction of constraints met, gated by *all* hard
+constraints, times how far the objective was optimised. The harness is built around that:
+
+1. **Ledger first.** Before designing, the model writes a requirements ledger (`/tmp/djo2_ledger.md`, outside the
+   work directory): every deliverable with exact path and format, every constraint, which ones are hard
+   (safety, code compliance, feasibility), the objective, units and governing codes.
+2. **Gate, then optimise.** Hard constraints must hold with a documented margin before the objective is pushed
+   toward its best feasible value – a compliant-but-unoptimised design leaves 60 % of the credit unused.
+3. **Engineering discipline.** All numbers computed with code, explicit units, an independent cross-check for each
+   key result, conservative choices for safety-relevant assumptions.
+4. **Verification gate.** When the model first answers without tools, the harness asks for one verification pass
+   against the ledger – files exist at the exact path and open, hard constraints re-computed from the final values,
+   cross-file consistency – and lets it fix what fails before the answer is final (`DJO2_VERIFY=0` disables,
+   `DJO2_VERIFY_MIN_SEC` sets the time it needs before the wrap-up window).
+
+Everything else – MCP discovery, streaming, retries, context compaction, deadline handling – is the kit's
+reference implementation.
+
+## Model
+
+`google-cloud/gpt-oss-120b` – an open-weight model with a strong cost profile, which matters because the final
+ranking uses the performance/cost Pareto frontier.
+
+## Rules compliance
+
+No API keys in the repository; no task-specific branching; the harness never reads graders, reference files or its
+own `artifacts/`; no network access other than the model endpoint.
+
+## Version history – or: the pursuit of perfection
+
+This repository is a living entry. DJO² IA runs every dev task, reads the grades, learns, and tries again.
+If you are reading this version: it was the best we had at the time – and it is probably already a little
+embarrassed about it.
+
+**This is version 3.** The chain so far:
+v1 https://github.com/s4ztz4bnf6-maker/djo2-ple-harness →
+v2 https://github.com/DJO2IA/djo2-ple-harness-v2 (the stepping stone this version is built on) →
+**v3 – you are here** →
+v4 **https://github.com/DJO2IA/djo2-ple-harness-v4** (its successor, once it beats this one)
+
+If the v4 link still shows a 404 (or a polite "private"), version 4 is still in the workshop and the newest
+finished version above remains our entry. Each version names the address of the next, so you never end up in a
+dead end – only, at worst, one step behind the latest engineer.
+
+Born in Mannheim's Quadrate, the city of squares. Built to be squared. – DJO² IA
+
+## License
+
+Apache License 2.0 – see `LICENSE` and `NOTICE`.

@@ -1,0 +1,130 @@
+# Copyright 2026 Ta-Yoshua Lubuimi (DJO² IA). Licensed under the Apache License, Version 2.0.
+"""Offline tests of the harness agent loop (real Agent.run, scripted model, stubbed network libraries).
+
+Runs without openai/websockets installed: minimal stubs are injected only if the real packages are missing.
+Run: python3 tests/test_agent_loop.py
+"""
+import asyncio, importlib, os, sys, types, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+
+def _stub_packages():
+  try:
+    import openai, websockets  # noqa: F401
+    return
+  except ImportError:
+    pass
+  o = types.ModuleType("openai")
+  class OpenAIError(Exception): pass
+  class APIError(OpenAIError): pass
+  class APIStatusError(APIError): pass
+  class AsyncOpenAI:
+    def __init__(self, *a, **k): pass
+  for n, v in dict(OpenAIError=OpenAIError, APIError=APIError, APIStatusError=APIStatusError,
+                   AsyncOpenAI=AsyncOpenAI).items():
+    setattr(o, n, v)
+  def __getattr__(name):  # any other openai.X used in except clauses
+    cls = type(name, (APIError,), {}); setattr(o, name, cls); return cls
+  o.__getattr__ = __getattr__
+  sys.modules["openai"] = o
+  ws = types.ModuleType("websockets"); wa = types.ModuleType("websockets.asyncio")
+  wsrv = types.ModuleType("websockets.asyncio.server"); wex = types.ModuleType("websockets.exceptions")
+  wsrv.serve = lambda *a, **k: None
+  class ConnectionClosed(Exception): pass
+  wex.ConnectionClosed = ConnectionClosed
+  sys.modules.update({"websockets": ws, "websockets.asyncio": wa, "websockets.asyncio.server": wsrv,
+                      "websockets.exceptions": wex})
+
+
+_stub_packages()
+os.environ.setdefault("MODEL_NAME", "test-model")
+os.environ.setdefault("MODEL_BASE_URL", "http://127.0.0.1:9/v1")
+os.environ.setdefault("MODEL_API_KEY", "test")
+
+
+def load(**env):
+  for k in ("DJO2_VERIFY", "DJO2_VERIFY_MIN_SEC"):
+    os.environ.pop(k, None)
+  os.environ.update(env)
+  import serve
+  return importlib.reload(serve)
+
+
+class Session:
+  def __init__(self, left):
+    self.workdir, self.instruction, self.final_message, self._left = "/app", "Write /app/hello.txt", "", left
+  def time_left(self):
+    return self._left
+
+
+def reply(serve, text="", calls=None):
+  r = serve.Reply(); r.text = text; r.finish = "tool_calls" if calls else "stop"
+  for i, (name, args) in enumerate(calls or []):
+    r.calls[i] = {"id": f"c{i}", "name": name, "arguments": args, "extra": {}, "function_extra": {}}
+  return r
+
+
+def drive(serve, left, script):
+  agent = serve.Agent(Session(left)); seen, tools = [], []
+  async def connect_mcp(): return "none"
+  async def complete(**kw):
+    seen.append([m.get("content") for m in agent.messages if m["role"] == "user"])
+    return script.pop(0)
+  async def run_tool(name, args):
+    tools.append(name); return "ok"
+  agent.connect_mcp, agent.complete, agent.run_tool = connect_mcp, complete, run_tool
+  out = asyncio.run(agent.run())
+  return agent, out, seen, tools
+
+
+class AgentLoop(unittest.TestCase):
+  def test_verification_pass_runs_once_then_answer_accepted(self):
+    s = load()
+    script = [reply(s, calls=[("write_file", '{"path":"/app/hello.txt","content":"HELLO"}')]),
+              reply(s, "done (draft)"), reply(s, calls=[("read_file", '{"path":"/app/hello.txt"}')]),
+              reply(s, "done (verified)")]
+    agent, out, seen, tools = drive(s, 3600, script)
+    self.assertEqual(out, "done (verified)")
+    self.assertEqual(tools, ["write_file", "read_file"])
+    vp = [m for m in agent.messages if m["role"] == "user" and m["content"] == s.VERIFY_PROMPT]
+    self.assertEqual(len(vp), 1)
+    self.assertEqual(script, [])
+
+  def test_no_verification_when_time_is_short(self):
+    s = load()
+    agent, out, _, _ = drive(s, 700, [reply(s, "done")])  # 700s < margin(175) + 600
+    self.assertEqual(out, "done")
+    self.assertFalse(any(m.get("content") == s.VERIFY_PROMPT for m in agent.messages))
+
+  def test_unlimited_time_verifies(self):
+    s = load()
+    _, out, _, _ = drive(s, None, [reply(s, "draft"), reply(s, "final")])
+    self.assertEqual(out, "final")
+
+  def test_switch_off(self):
+    s = load(DJO2_VERIFY="0")
+    _, out, _, _ = drive(s, 3600, [reply(s, "done")])
+    self.assertEqual(out, "done")
+
+  def test_min_window_configurable(self):
+    s = load(DJO2_VERIFY_MIN_SEC="60")
+    _, out, _, _ = drive(s, 700, [reply(s, "draft"), reply(s, "final")])
+    self.assertEqual(out, "final")
+
+  def test_system_prompt_has_ledger_and_score_guidance(self):
+    s = load()
+    self.assertIn("/tmp/djo2_ledger.md", s.SYSTEM)
+    self.assertIn("/tmp/djo2_ledger.md", s.VERIFY_PROMPT)
+    s.SYSTEM.format(workdir="/app", mcp="none", minutes=60)  # placeholders intact
+
+  def test_submission_yaml(self):
+    with open(os.path.join(ROOT, "submission.yaml")) as f:
+      txt = f.read()
+    self.assertIn("model_api: google-cloud/", txt)
+    self.assertTrue(os.path.exists(os.path.join(ROOT, "LICENSE")))
+
+
+if __name__ == "__main__":
+  unittest.main(verbosity=2)
