@@ -76,6 +76,7 @@ jobs:
       - name: Run task with the official eval/run.py
         working-directory: kit
         env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           MODEL_PROXY_URL: http://localhost:4000
         run: |
           test -n "$HF_TOKEN" || { echo "::error::HF_TOKEN secret missing (dataset access)"; exit 1; }
