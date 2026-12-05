@@ -3,7 +3,8 @@
 from free gpt-oss-120b endpoints, for local dev-set runs only. The official evaluation uses Google's own proxy.
 
 Always included: OVH AI Endpoints anonymous access (no key). Optional, if the secret is set:
-NVIDIA_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY.
+NVIDIA_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY,
+SAMBANOVA_API_KEY (free tier, never a card), SCALEWAY_API_KEY (free quota), HF_TOKEN (HF Inference Providers credits).
 No upstream that may train on prompts (dataset terms: no training, fine-tuning or distillation).
 Judge aliases (`claude-opus-5-5-judge`, `gpt-oss-120b-judge`) go to the same model: local dev scores are an
 approximation; the leaderboard regrades every artifact with its own judge.
@@ -15,6 +16,9 @@ UPSTREAMS = [  # (env var for key or None, litellm model, api_base)
     ("NVIDIA_API_KEY", "openai/openai/gpt-oss-120b", "https://integrate.api.nvidia.com/v1"),
     ("GROQ_API_KEY", "openai/openai/gpt-oss-120b", "https://api.groq.com/openai/v1"),
     ("CEREBRAS_API_KEY", "openai/gpt-oss-120b", "https://api.cerebras.ai/v1"),
+    ("SAMBANOVA_API_KEY", "openai/gpt-oss-120b", "https://api.sambanova.ai/v1"),
+    ("SCALEWAY_API_KEY", "openai/gpt-oss-120b", "https://api.scaleway.ai/v1"),
+    ("HF_TOKEN", "openai/openai/gpt-oss-120b", "https://router.huggingface.co/v1"),  # HF Inference Providers (free monthly credits)
 ]
 NAMES = ["gpt-oss-120b", "gpt-oss-120b-judge", "claude-opus-5-5-judge"]
 
