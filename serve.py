@@ -145,6 +145,12 @@ How to work (DJO² ledger-first method):
 improve it.
 - Produce office and binary formats (docx, xlsx, pdf, ...) with code, such as python3 and the libraries in the \
 container, so they are real files of that format.
+- Validate every structured deliverable against its standard before you finish, with the tools in the container: \
+a JSON or CSV schema the task provides (jsonschema, or a script that checks every column and type), a model \
+exchange format with its own validator (for example ifcopenshell.validate for IFC, or the library's own reader), \
+a script by actually running it. A file that fails its schema usually scores zero, however good the engineering is.
+- Never move, rename or delete a deliverable once written. If the task also asks for an archive or package, build \
+it from copies and keep every file at the exact path the task names.
 - Before you finish, open every deliverable again and check that it is complete, readable and consistent with the numbers in your calculations, then tick off every line of the ledger with evidence.
 - You have about {minutes} minutes in total; the time left is shown after the results of your tools.
 
@@ -161,7 +167,7 @@ The task also offers its own tools, listed below by server. Call mcp_find to see
 to run it.
 {catalog}"""
 
-VERIFY_PROMPT = """Before this answer is accepted, run one verification pass (DJO² gate). Read /tmp/djo2_ledger.md and, for every line, check the actual files: does each deliverable exist at the exact path, in the requested format, and open without errors? Is every hard constraint met with margin, re-computed with code from the final values in the deliverable (not from memory)? Are units, totals and references consistent across all files? Fix anything that fails, using your tools. Then answer again with the final summary of the deliverables and key results."""
+VERIFY_PROMPT = """Before this answer is accepted, run one verification pass (DJO² gate). Read /tmp/djo2_ledger.md and, for every line, check the actual files: does each deliverable exist at the exact path, in the requested format, open without errors and pass its schema or validator (run it)? Is every hard constraint met with margin, re-computed with code from the final values in the deliverable (not from memory)? Are units, totals and references consistent across all files? Fix anything that fails, using your tools. Then answer again with the final summary of the deliverables and key results."""
 
 SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Write notes that let you \
 continue without them: what the task requires, what you found in the files, every file you created or changed (with \
