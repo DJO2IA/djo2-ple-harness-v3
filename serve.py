@@ -1108,7 +1108,9 @@ class Agent:
       except openai.APIStatusError as exc:
         if exc.status_code == 400 and await self.remedy(str(exc)):
           continue
-        if not (exc.status_code in (408, 409, 429) or exc.status_code >= 500):
+        # DJO²: an upstream that refuses one call (402/403/404 from a gateway in front of several hosts) may
+        # answer the next one; retry it like a transient error instead of ending the task
+        if not (exc.status_code in (402, 403, 404, 408, 409, 429) or exc.status_code >= 500):
           raise
         failure = exc
       except StreamBadRequest as exc:

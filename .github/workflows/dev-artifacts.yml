@@ -83,6 +83,12 @@ jobs:
         run: |
           test -n "$HF_TOKEN" || { echo "::error::HF_TOKEN secret missing (dataset access)"; exit 1; }
           uv run python eval/run.py "$GITHUB_WORKSPACE/entry" --tasks "${{ matrix.task }}" --out "$GITHUB_WORKSPACE/run"
+      - name: Harness log tail (agent side)
+        if: always()
+        run: |
+          for f in $(find run -path '*agent*' \( -name 'serve.log' -o -name '*.txt' \) 2>/dev/null | head -6); do
+            echo "== $f"; tail -n 60 "$f" | sed -E 's/(Bearer|api_key|key)[=: ]+[A-Za-z0-9._-]{12,}/\1 ***/g'
+          done
       - name: Proxy log tail
         if: always()
         run: tail -n 5 /tmp/shim.log; tail -n 40 /tmp/proxy.log | sed -E 's/(Bearer|api_key)[^ ,]*/\1 ***/g' || true
