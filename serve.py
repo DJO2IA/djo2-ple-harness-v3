@@ -61,6 +61,14 @@ CACHE_MARK = "claude" in MODEL.lower()
 COMPACT_AT_TOKENS = int(os.environ.get("COMPACT_AT_TOKENS", "150000"))
 # DJO²: minimum time (seconds) beyond the wrap-up window needed to run the verification pass
 VERIFY_MIN_SEC = int(os.environ.get("DJO2_VERIFY_MIN_SEC", "600"))
+# DJO²: independent review rounds after the answer, while plenty of time is left (team of roles, one model)
+REVIEWS = int(os.environ.get("DJO2_REVIEWS", "2"))
+REVIEW_MIN_SEC = int(os.environ.get("DJO2_REVIEW_MIN_SEC", "1800"))
+REVIEW_MAX_SEC = int(os.environ.get("DJO2_REVIEW_MAX_SEC", "2400"))
+REVIEW_PROMPT = """You are the independent checking engineer (DJO² review). Another engineer produced the deliverables for the task below; you have not seen their work or reasoning. Check it as a licensed reviewer would, using your tools: read the task and every file it provides that matters, the requirements ledger at /tmp/djo2_ledger.md if it exists, and every deliverable. Check: each deliverable exists at the exact path, in the requested format, opens with a standard reader and passes any schema or validator; every hard constraint holds, re-computed independently with code; the numbers are right and consistent across files; nothing the task asks for is missing. Do NOT change any deliverable – only read and compute (scratch files go under /tmp). Finish with a numbered list of concrete defects, each with file, location and the correct value or fix, most severe first. If you find no defect that matters, answer exactly: NO DEFECTS.
+
+The task:
+"""
 TOOL_RESULT_CHARS = 30_000
 # MCP tools are offered as functions up to this many characters of JSON in all
 DIRECT_MCP_CHARS = 40_000
@@ -828,6 +836,7 @@ class Agent:
     # when the context window has less room beside the prompt.
     self.output_ceiling = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
     self.verified = os.environ.get("DJO2_VERIFY", "1") == "0"  # one ledger verification pass per task
+    self.reviews = 0  # independent review rounds done
     self.context_window: int | None = None  # learned from a context-full error
     self.max_output = self.output_ceiling  # the limit the last call asked for
     # max_tokens once an endpoint refuses this one
@@ -907,6 +916,21 @@ class Agent:
           self.verified = True
           self.messages.append({"role": "user", "content": VERIFY_PROMPT})
           continue
+        if visible(reply.text) and self.reviews < REVIEWS and self.time_for_review():
+          # DJO² team: an independent reviewer (fresh context, same model) checks the work; the author fixes
+          self.reviews += 1
+          findings = await self.review()
+          if findings and "NO DEFECTS" not in findings.upper()[:200]:
+            self.messages.append({
+                "role": "user",
+                "content": (
+                    "An independent checking engineer reviewed your deliverables and reports these defects:\n"
+                    + findings[:12000]
+                    + "\n\nFix every defect that is real (verify each one with your tools first), keep all files at "
+                    "their exact paths, update /tmp/djo2_ledger.md, then answer again with the final summary."
+                ),
+            })
+            continue
         if visible(reply.text) or nudges >= 2:
           return text or self.session.final_message
         nudges += 1  # only consecutive empty turns end the run
@@ -938,6 +962,57 @@ class Agent:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
       if self.prompt_tokens > self.compact_at():
         await self.compact()
+
+  def time_for_review(self) -> bool:
+    """True if enough time remains for an independent review round and the fixes after it."""
+    left = self.session.time_left()
+    return left is None or left > self.finish_margin + REVIEW_MIN_SEC
+
+  async def review(self) -> str:
+    """Runs one independent review in a fresh conversation and returns its findings ('' on failure).
+
+    The reviewer uses the same model and tools but none of the author's context; the author's conversation is
+    restored afterwards. Time-boxed to REVIEW_MAX_SEC or a third of the time left beyond the wrap-up window.
+    """
+    saved, saved_tokens = self.messages, self.prompt_tokens
+    left = self.session.time_left()
+    budget = REVIEW_MAX_SEC if left is None else min(REVIEW_MAX_SEC, (left - self.finish_margin) / 3)
+    start = asyncio.get_running_loop().time()
+    self.messages = [
+        saved[0],
+        {"role": "user", "content": REVIEW_PROMPT + self.session.instruction},
+    ]
+    self.prompt_tokens = 0
+    findings = ""
+    await self.session.log(f"DJO² review {self.reviews}: independent check ({int(budget // 60)} min)")
+    try:
+      for _ in range(80):
+        if asyncio.get_running_loop().time() - start > budget:
+          self.messages.append({"role": "user", "content": "Time for the review is up. Answer now with your numbered list of defects (or NO DEFECTS)."})
+          reply = await self.complete(tool_choice="none")
+          findings = visible(reply.text)
+          break
+        reply = await self.complete()
+        if reply.text or reply.calls:
+          self.messages.append(reply.message())
+        if not reply.calls:
+          findings = visible(reply.text)
+          if findings:
+            break
+          self.messages.append({"role": "user", "content": "Continue the review; finish with the numbered list of defects or NO DEFECTS."})
+          continue
+        for call in reply.calls.values():
+          args = parse_arguments(call)
+          result = await self.run_tool(call["name"], args) if isinstance(args, dict) else args
+          self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+        if self.prompt_tokens > self.compact_at():
+          await self.compact()
+    except (OutOfTime, CutOff, openai.APIError, StreamCut) as exc:
+      await self.session.log(f"DJO² review stopped: {str(exc)[:200]}")
+    finally:
+      self.messages, self.prompt_tokens = saved, saved_tokens
+    await self.session.log(f"DJO² review {self.reviews} findings: {findings[:300]!r}")
+    return findings
 
   def time_for_verification(self) -> bool:
     """True if enough time remains for a verification pass before the wrap-up window."""

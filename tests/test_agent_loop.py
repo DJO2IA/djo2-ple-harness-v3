@@ -45,7 +45,7 @@ os.environ.setdefault("MODEL_API_KEY", "test")
 
 
 def load(**env):
-  for k in ("DJO2_VERIFY", "DJO2_VERIFY_MIN_SEC"):
+  for k in ("DJO2_VERIFY", "DJO2_VERIFY_MIN_SEC", "DJO2_REVIEWS"):
     os.environ.pop(k, None)
   os.environ.update(env)
   import serve
@@ -57,6 +57,9 @@ class Session:
     self.workdir, self.instruction, self.final_message, self._left = "/app", "Write /app/hello.txt", "", left
   def time_left(self):
     return self._left
+
+  async def log(self, text):
+    pass
 
 
 def reply(serve, text="", calls=None):
@@ -81,7 +84,7 @@ def drive(serve, left, script):
 
 class AgentLoop(unittest.TestCase):
   def test_verification_pass_runs_once_then_answer_accepted(self):
-    s = load()
+    s = load(DJO2_REVIEWS="0")
     script = [reply(s, calls=[("write_file", '{"path":"/app/hello.txt","content":"HELLO"}')]),
               reply(s, "done (draft)"), reply(s, calls=[("read_file", '{"path":"/app/hello.txt"}')]),
               reply(s, "done (verified)")]
@@ -92,6 +95,29 @@ class AgentLoop(unittest.TestCase):
     self.assertEqual(len(vp), 1)
     self.assertEqual(script, [])
 
+  def test_independent_review_rounds(self):
+    s = load()
+    script = [reply(s, "draft"),                      # author answers
+              reply(s, "verified"),                   # after the ledger verification pass
+              reply(s, calls=[("read_file", '{"path":"/app/out.csv"}')]),  # reviewer 1 checks
+              reply(s, "1. out.csv row 3: wrong total"),                    # reviewer 1 findings
+              reply(s, "fixed"),                      # author fixes
+              reply(s, "NO DEFECTS"),                 # reviewer 2
+              ]
+    agent, out, _, tools = drive(s, 6 * 3600, script)
+    self.assertEqual(out, "fixed")
+    self.assertEqual(agent.reviews, 2)
+    self.assertEqual(script, [])
+    users = [m["content"] for m in agent.messages if m["role"] == "user"]
+    self.assertTrue(any("wrong total" in u for u in users))       # findings reached the author
+    self.assertFalse(any(s.REVIEW_PROMPT[:40] in u for u in users))  # reviewer context not kept
+    self.assertEqual(tools, ["read_file"])
+
+  def test_no_review_when_time_is_short(self):
+    s = load()
+    _, out, _, _ = drive(s, 1200, [reply(s, "draft"), reply(s, "verified")])
+    self.assertEqual(out, "verified")
+
   def test_no_verification_when_time_is_short(self):
     s = load()
     agent, out, _, _ = drive(s, 700, [reply(s, "done")])  # 700s < margin(175) + 600
@@ -99,12 +125,12 @@ class AgentLoop(unittest.TestCase):
     self.assertFalse(any(m.get("content") == s.VERIFY_PROMPT for m in agent.messages))
 
   def test_unlimited_time_verifies(self):
-    s = load()
+    s = load(DJO2_REVIEWS="0")
     _, out, _, _ = drive(s, None, [reply(s, "draft"), reply(s, "final")])
     self.assertEqual(out, "final")
 
   def test_switch_off(self):
-    s = load(DJO2_VERIFY="0")
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
     _, out, _, _ = drive(s, 3600, [reply(s, "done")])
     self.assertEqual(out, "done")
 
