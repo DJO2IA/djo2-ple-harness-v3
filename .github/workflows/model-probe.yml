@@ -2,14 +2,17 @@
 # Which competition models answer for free through the Gemini API key (free tier, no billing)?
 # Tests a tool call through the OpenAI-compatible endpoint, as the harness uses it. Prints no secrets.
 name: model-probe
-on: { workflow_dispatch: {} }
+on:
+  workflow_dispatch:
+    inputs:
+      models: { description: "comma-separated model ids", default: "gemini-4-carbon,gemini-4-neon,gemini-3.8-flash,gemini-3.1-pro-preview" }
 permissions: { contents: read }
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
       - name: Probe models
-        env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
+        env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}", MODELS: "${{ inputs.models }}" }
         run: |
           python3 - <<'PY'
           import json, os, time, urllib.request, urllib.error
@@ -24,8 +27,7 @@ jobs:
               tok = d.get("nextPageToken")
               if not tok: break
           print("AVAILABLE:", ", ".join(sorted(names)))
-          want = ["gemini-4-argon","gemini-4-carbon","gemini-4-neon","gemini-4-hydrogen","gemini-3.8-flash",
-                  "gemini-3.1-pro-preview","gemma-4-26b-a4b-it","gemini-flash-latest","gemini-pro-latest"]
+          want = [m.strip() for m in os.environ.get("MODELS", "gemini-4-carbon,gemini-4-neon,gemini-3.8-flash,gemini-3.1-pro-preview").split(",") if m.strip()]
           tool = [{"type":"function","function":{"name":"write_file","description":"Write a file","parameters":{"type":"object",
                    "properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}}]
           for m in want:
@@ -39,7 +41,14 @@ jobs:
                   calls = [c["function"]["name"] for c in msg.get("tool_calls") or []]
                   print(f"OK   {m:24s} {time.time()-t:5.1f}s tool_calls={calls} model={out.get('model')}")
               except urllib.error.HTTPError as e:
-                  print(f"FAIL {m:24s} HTTP {e.code}: {e.read().decode()[:160]}")
+                  raw = e.read().decode()
+                  try:
+                      err = json.loads(raw); err = err[0] if isinstance(err, list) else err
+                      det = [v for d in err["error"].get("details", []) for v in d.get("violations", [])]
+                      info = "; ".join(f"{v.get('quotaId')}={v.get('quotaValue')}" for v in det) or err["error"].get("message","")[:120]
+                  except Exception:
+                      info = raw[:160]
+                  print(f"FAIL {m:24s} HTTP {e.code}: {info}")
               except Exception as e:
                   print(f"FAIL {m:24s} {type(e).__name__}: {str(e)[:160]}")
           PY
