@@ -3,15 +3,22 @@
 # official `kit artifacts --from` merge, then commits artifacts/ to main. Model: gpt-oss-120b through a
 # local LiteLLM proxy over free endpoints (ci/proxy_config.py). Needs the HF_TOKEN secret (dataset access).
 name: dev-artifacts
+# Runs by itself in batches every 8 hours (free model quotas): each batch takes the next tasks that have no
+# committed artifacts yet, until all 29 are done; then the scheduled runs find nothing to do.
 on:
+  schedule:
+    - cron: "17 */8 * * *"
   workflow_dispatch:
     inputs:
       tasks:
-        description: "comma-separated task ids (empty = all 29)"
+        description: "comma-separated task ids; empty = the next batch of tasks without artifacts; 'all' = all 29"
         default: ""
       parallel:
         description: "max parallel tasks"
-        default: "15"
+        default: "5"
+      batch:
+        description: "tasks per batch when choosing missing ones"
+        default: "6"
 permissions:
   contents: write
 concurrency: { group: dev-artifacts, cancel-in-progress: false }
@@ -23,24 +30,42 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { repository: google-research/ple, path: kit }
+      - uses: actions/checkout@v4
+        with: { path: entry }
+      - uses: astral-sh/setup-uv@v6
       - id: p
-        env: { WANT: "${{ inputs.tasks }}" }
+        env: { WANT: "${{ inputs.tasks }}", BATCH: "${{ inputs.batch || '6' }}" }
         run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          cd "$GITHUB_WORKSPACE" && uv run --project kit python - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os, re
           ids = re.findall(r"^- id: (\S+)", open("kit/eval/dev_set.yaml").read(), re.M)
           want = [t.strip() for t in os.environ.get("WANT", "").split(",") if t.strip()]
+          if want == ["all"]:
+              want = ids
           bad = [t for t in want if t not in ids]
           assert not bad, f"unknown task ids: {bad}"
-          print("tasks=" + json.dumps(want or ids))
+          if not want:  # next batch: tasks without artifacts from THIS harness version, in dev-set order
+              import pathlib, sys
+              sys.path.insert(0, "kit")
+              from kit import artifacts as A
+              tree = A.harness_tree(A.worktree_entries(pathlib.Path("entry")))
+              try:
+                  tasks = json.load(open("entry/artifacts/manifest.json")).get("tasks", {})
+              except (OSError, ValueError):
+                  tasks = {}
+              done = {t for t, e in tasks.items() if isinstance(e, dict) and e.get("tree") == tree}
+              print(f"harness {tree[:12]}: {len(done)} of {len(ids)} tasks done", file=sys.stderr)
+              want = [t for t in ids if t not in done][: int(os.environ["BATCH"])]
+          print("tasks=" + json.dumps(want))
           PY
   run:
     needs: plan
+    if: needs.plan.outputs.tasks != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(inputs.parallel || '15') }}
+      max-parallel: ${{ fromJSON(inputs.parallel || '5') }}
       matrix:
         task: ${{ fromJSON(needs.plan.outputs.tasks) }}
     steps:
@@ -101,8 +126,8 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
   merge:
-    needs: run
-    if: always() && needs.plan.result == 'success'
+    needs: [plan, run]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.tasks != '[]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
