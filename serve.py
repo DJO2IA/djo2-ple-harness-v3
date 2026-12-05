@@ -148,7 +148,11 @@ container, so they are real files of that format.
 - Validate every structured deliverable against its standard before you finish, with the tools in the container: \
 a JSON or CSV schema the task provides (jsonschema, or a script that checks every column and type), a model \
 exchange format with its own validator (for example ifcopenshell.validate for IFC, or the library's own reader), \
-a script by actually running it. A file that fails its schema usually scores zero, however good the engineering is.
+a script by actually running it. A file that fails its schema usually scores zero, however good the engineering is. \
+Reviewers read documents through standard readers: read every document deliverable back as text with one \
+(python-docx for .docx, openpyxl for .xlsx, pdftotext for .pdf). Plain text saved under an office or PDF \
+extension is unreadable to them; for a legacy .doc, write real Word content (for example a .docx made with \
+python-docx, converted with LibreOffice if it is available) rather than plain text.
 - Never move, rename or delete a deliverable once written. If the task also asks for an archive or package, build \
 it from copies and keep every file at the exact path the task names.
 - Before you finish, open every deliverable again and check that it is complete, readable and consistent with the numbers in your calculations, then tick off every line of the ledger with evidence.
