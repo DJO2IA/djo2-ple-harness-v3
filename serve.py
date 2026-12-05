@@ -1098,6 +1098,7 @@ class Agent:
     """
     reserve = self.finish_margin if reserve is None else reserve
     waits = iter(RETRY_WAITS)
+    tries = 0
     while True:
       try:
         reply = await self.stream(self.messages, tool_choice, reserve, head)
@@ -1120,9 +1121,14 @@ class Agent:
       # a connection error, a timeout, or a stream that errored or ended early
       except (openai.APIError, StreamCut) as exc:
         failure = exc
+      # DJO²: stay patient while the task still has time. A busy model endpoint usually recovers within minutes;
+      # giving up early throws away hours of work. After the listed waits, retry every 180 s, up to 40 tries.
+      tries += 1
       wait = next(waits, None)
       if wait is None:
-        raise failure
+        if tries > 40:
+          raise failure
+        wait = 180
       left = self.session.time_left()
       if left is not None and left - wait < reserve:
         await self.session.log(

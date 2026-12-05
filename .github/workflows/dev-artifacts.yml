@@ -112,6 +112,12 @@ jobs:
           for f in $(find run -path '*agent*' \( -name 'serve.log' -o -name '*.txt' \) 2>/dev/null | head -6); do
             echo "== $f"; tail -n 60 "$f" | sed -E 's/(Bearer|api_key|key)[=: ]+[A-Za-z0-9._-]{12,}/\1 ***/g'
           done
+      - name: Grading result (our own dev feedback)
+        if: always()
+        run: |
+          for f in $(find run -path '*verifier*' \( -name 'reward*' -o -name '*.json' -o -name 'test-stdout.txt' \) -size -200k 2>/dev/null | head -8); do
+            echo "== $f"; head -c 6000 "$f"; echo
+          done
       - name: Proxy log tail
         if: always()
         run: tail -n 5 /tmp/shim.log; tail -n 40 /tmp/proxy.log | sed -E 's/(Bearer|api_key)[^ ,]*/\1 ***/g' || true
