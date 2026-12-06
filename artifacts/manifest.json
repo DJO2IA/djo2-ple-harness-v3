@@ -1,32 +1,73 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-05T16:07:02Z",
+  "created": "2026-12-06T09:40:40Z",
   "harness": {
     "name": "djo2-ple-harness",
     "model_api": "google-cloud/gpt-oss-120b",
-    "tree": "9f250ac41841b7d1ea1ff8c6179ad77915c42bcbbe81e84c2911159756906458",
+    "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
     "files": {
-      ".github/workflows/dev-artifacts.yml": "100644 fc5cb5395876c0103f38c6eabeba43acdb0a8ae4",
+      ".github/workflows/dev-artifacts.yml": "100644 691d4b04d5bd76589c95e338e1a4010767aac69e",
       ".github/workflows/kit-check.yml": "100644 5281d5dbaba2d50c29711e4d1cc99c17e14a8f54",
       ".github/workflows/model-probe.yml": "100644 aea2569f2cf7ebad38c217f7e5cd51fec1b4a816",
       ".gitignore": "100644 e2cc6c815ad90f4ae61ca39318e41671139b494c",
       "LICENSE": "100644 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
       "NOTICE": "100644 fc8a355b62f52a793a5318551032201d3d1da27c",
       "README.md": "100644 7154260ded7f02ebfdcfbb0f4daccaa528e4b808",
-      "ci/noauth_shim.py": "100644 b40e5e108620a3fc0b2d627da5264d88f548289f",
-      "ci/proxy_config.py": "100644 9e07e63017292195f05f439fda1ee419e7e076c4",
+      "ci/noauth_shim.py": "100644 d2a057ea520059031dc9c61dda17dfc88f7bceec",
+      "ci/proxy_config.py": "100644 8ef34545163cb3a0eb8f2c6eeff3a10408f08f4f",
+      "ci/sanitize_proxy.py": "100644 143b2c28ad5d1c2e90b5566b75c3685b45c85386",
       "requirements.txt": "100644 13ba6dbe5a230d71da63dd42ee49e86f580056dc",
-      "serve.py": "100644 1de0237fc75c30fb5d36620332fe550354fd3bc8",
+      "serve.py": "100644 9079d1dcecfe44aea418bc122357f19d62f4d67f",
       "submission.yaml": "100644 4f6829c9ce541920ae9060b4bc285bfa392c34e6",
       "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
       "tests/mock_model.py": "100644 3946cfd743e337ea85334390993240c9e71b850d",
-      "tests/test_agent_loop.py": "100644 78a469afd0222be0c5e817d3afb2382b04423cb3"
+      "tests/test_agent_loop.py": "100644 ae98a510d50813b1fed7264c28213922546e7b70"
     },
-    "commit": "ffec3bd7cd8f181fef280396ec399a69a331421f",
+    "commit": "a5fb449d8c8b323cc89dc705707ed05f62665ae0",
     "dirty": false
   },
   "tasks": {
+    "eor-review-corrections": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "eor-review-corrections__Y5jn9XV",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
+      "files": {},
+      "final_message": "51588767e9c6e29da167fadcff37e4ab07152a0e",
+      "deleted": [],
+      "skipped": []
+    },
+    "fire-test-validation-memo": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "fire-test-validation-memo__Je3mXQb",
+      "ended": "ok",
+      "reward": 0.177885,
+      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
+      "files": {
+        "app/files/output/memo_E119_validation.docx": "3b05938de48d6dbd819dcc9aa099982217cf4768"
+      },
+      "final_message": "f90d676823f6bcef120a457daaa0077bc12475c1",
+      "deleted": [],
+      "skipped": []
+    },
+    "foundation-strategy": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "foundation-strategy__azGVNA4",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
+      "files": {
+        "filesystem/dc_structural__foundation_strategy__blind/output/submission.zip": "ecd8b392bc1ab4b655cfa49907cafb15decfe8c6"
+      },
+      "final_message": "3bdbc81cd9077a285b89bd6fda0404336fb09766",
+      "deleted": [],
+      "skipped": []
+    },
     "engineers-estimate-check": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "run",
@@ -51,13 +92,28 @@
       "deleted": [],
       "skipped": []
     },
+    "landscape-sheet-revision": {
+      "run": "run",
+      "trial": "landscape-sheet-revision__5HN742h",
+      "ended": "ok",
+      "reward": 0.064935,
+      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "app/files/output/Assessment.txt": "08433dce2e4e93055f8eec9725afcefe2c025af1",
+        "app/files/output/Callaway_Memo.docx": "a3f1e8a84e813cf875a25ab395cf975e538c371e"
+      },
+      "final_message": "631288f2b5ed117cee8e87f6e0a454014e50df8d",
+      "deleted": [],
+      "skipped": []
+    },
     "lv-cable-sizing": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "run",
       "trial": "lv-cable-sizing__Y3edoiG",
       "ended": "harness: NonZeroAgentExitCodeError",
       "reward": 0.0,
       "tree": "9f250ac41841b7d1ea1ff8c6179ad77915c42bcbbe81e84c2911159756906458",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {},
       "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
       "deleted": [],

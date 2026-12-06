@@ -1,0 +1,22 @@
+Assessment of L-4 Street-Tree Revision for 11/30/2026 Resubmittal
+
+Current Landscape Sheets:
+- PDF DSR_Ph3_Landscape_L1-L4.pdf includes Sheet L-4 (Entry Monument Treatment) but does not yet reflect the revised tree spacing/counts referenced in the recent comment response (see Comment Response Log entry 12: "Street frontage planting revised to 1 tree per ...").
+- The Turf Planting Tabulation (Frontage & Trees sheet) currently lists 58 trees on street frontage subtotal, total 74. The revision to 1 tree per 20 ft linear street front may change these counts.
+
+Resubmittal Tracker:
+- Milestones sheet shows target resubmittal date 11/30/2026 (line 8).
+- No outstanding item explicitly flags the L-4 revision as incomplete, but Item 4 in Outstanding Items ("Coordinate revised compliance note wording ...") and Item 3 ("Awaiting Callaway confirmation of the park name...") indicate pending coordination steps.
+
+Conclusion:
+- The 11/30/2026 resubmittal date can be upheld **provided** the following prerequisite actions are completed **before** that date.
+
+Required Actions (in order):
+1. Update Sheet L-4 (Entry Monument Treatment) with the revised tree counts and spacing per Title 30 (1 tree per 20 ft of dedicated street frontage).
+2. Amend the Frontage & Trees tab in the Turf Planting Tabulation to reflect the new tree counts.
+3. Perform a QC review of the revised Landscape sheets to ensure consistency with the Resubmittal Tracker milestones.
+4. Resolve Outstanding Item 4 (revised compliance note wording) and any related coordination notes.
+5. Compile the revised Landscape package (PDFs + updated Excel tabulation) and prepare the submission package for Yeoman.
+6. Obtain Callaway’s signature on the memo (generated below) to authorize release.
+
+If these steps are completed by early November, the 11/30/2026 deadline is achievable.
