@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-06T09:40:40Z",
+  "created": "2026-12-07T00:15:06Z",
   "harness": {
     "name": "djo2-ple-harness",
     "model_api": "google-cloud/gpt-oss-120b",
@@ -24,10 +24,62 @@
       "tests/mock_model.py": "100644 3946cfd743e337ea85334390993240c9e71b850d",
       "tests/test_agent_loop.py": "100644 ae98a510d50813b1fed7264c28213922546e7b70"
     },
-    "commit": "a5fb449d8c8b323cc89dc705707ed05f62665ae0",
+    "commit": "8effa8227198f036d34477cef3791963e772d540",
     "dirty": false
   },
   "tasks": {
+    "data-center-site-model": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "data-center-site-model__Dhsq3SR",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
+      "files": {
+        "app/files/frontier__DCBim__p6_002/submission/model.ifc": "33b6591346294d7397ff9c45519ab8f08fb3d96f"
+      },
+      "final_message": "1e31678044dbbfc7ad9ac10a22a04db8873ef0cd",
+      "deleted": [],
+      "skipped": []
+    },
+    "data-hall-mep-routing": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "data-hall-mep-routing__nudwzPH",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
+      "files": {
+        "app/files/dc_model__hall_seed000_d000__mep_routing/output/solution.py": "19820b2a02e65c38f108f75dab3a306599abe5a0"
+      },
+      "final_message": "98ccbbb2c22c93a8fde67adaa7458accd6bd741b",
+      "deleted": [],
+      "skipped": []
+    },
+    "footing-settlement-verification": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "footing-settlement-verification__uAcivTW",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
+      "files": {},
+      "final_message": "0f78a2eeba15ca954954d5cdc7d2908679d0fa04",
+      "deleted": [],
+      "skipped": []
+    },
+    "engineers-estimate-check": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "engineers-estimate-check__YedtmCh",
+      "ended": "harness: NonZeroAgentExitCodeError",
+      "reward": 0.0,
+      "tree": "9f250ac41841b7d1ea1ff8c6179ad77915c42bcbbe81e84c2911159756906458",
+      "files": {},
+      "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "deleted": [],
+      "skipped": []
+    },
     "eor-review-corrections": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "run",
@@ -68,18 +120,6 @@
       "deleted": [],
       "skipped": []
     },
-    "engineers-estimate-check": {
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "run",
-      "trial": "engineers-estimate-check__YedtmCh",
-      "ended": "harness: NonZeroAgentExitCodeError",
-      "reward": 0.0,
-      "tree": "9f250ac41841b7d1ea1ff8c6179ad77915c42bcbbe81e84c2911159756906458",
-      "files": {},
-      "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
-      "deleted": [],
-      "skipped": []
-    },
     "frame-extension-method": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "run",
@@ -93,12 +133,12 @@
       "skipped": []
     },
     "landscape-sheet-revision": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "run",
       "trial": "landscape-sheet-revision__5HN742h",
       "ended": "ok",
       "reward": 0.064935,
       "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "app/files/output/Assessment.txt": "08433dce2e4e93055f8eec9725afcefe2c025af1",
         "app/files/output/Callaway_Memo.docx": "a3f1e8a84e813cf875a25ab395cf975e538c371e"
@@ -114,6 +154,18 @@
       "ended": "harness: NonZeroAgentExitCodeError",
       "reward": 0.0,
       "tree": "9f250ac41841b7d1ea1ff8c6179ad77915c42bcbbe81e84c2911159756906458",
+      "files": {},
+      "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "deleted": [],
+      "skipped": []
+    },
+    "solar-supplemental-review": {
+      "run": "run",
+      "trial": "solar-supplemental-review__DJMSdSP",
+      "ended": "harness: NonZeroAgentExitCodeError",
+      "reward": 0.0,
+      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {},
       "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
       "deleted": [],
