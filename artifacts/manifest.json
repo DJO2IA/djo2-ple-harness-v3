@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-07T15:08:16Z",
+  "created": "2026-12-08T06:38:12Z",
   "harness": {
     "name": "djo2-ple-harness",
     "model_api": "google-cloud/gpt-oss-120b",
@@ -28,32 +28,6 @@
     "dirty": false
   },
   "tasks": {
-    "fire-solve-convergence": {
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "run",
-      "trial": "fire-solve-convergence__P3kBn5V",
-      "ended": "harness: NonZeroAgentExitCodeError",
-      "reward": 0.0,
-      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
-      "files": {},
-      "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
-      "deleted": [],
-      "skipped": []
-    },
-    "les-mesh-resolution": {
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "run",
-      "trial": "les-mesh-resolution__6w8w9VX",
-      "ended": "ok",
-      "reward": 0.012195,
-      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
-      "files": {
-        "filesystem/CFDME-2025-041_resolution_note_revA.docx": "cebfb6559c412bbabecee972379e050ed7acc526"
-      },
-      "final_message": "416b34f48a509082b290be7c16717aea09a92ef4",
-      "deleted": [],
-      "skipped": []
-    },
     "data-center-site-model": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "run",
@@ -103,6 +77,18 @@
       "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
       "files": {},
       "final_message": "51588767e9c6e29da167fadcff37e4ab07152a0e",
+      "deleted": [],
+      "skipped": []
+    },
+    "fire-solve-convergence": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "fire-solve-convergence__P3kBn5V",
+      "ended": "harness: NonZeroAgentExitCodeError",
+      "reward": 0.0,
+      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
+      "files": {},
+      "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
       "deleted": [],
       "skipped": []
     },
@@ -170,6 +156,20 @@
         "app/files/output/Callaway_Memo.docx": "a3f1e8a84e813cf875a25ab395cf975e538c371e"
       },
       "final_message": "631288f2b5ed117cee8e87f6e0a454014e50df8d",
+      "deleted": [],
+      "skipped": []
+    },
+    "les-mesh-resolution": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "les-mesh-resolution__6w8w9VX",
+      "ended": "ok",
+      "reward": 0.012195,
+      "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
+      "files": {
+        "filesystem/CFDME-2025-041_resolution_note_revA.docx": "cebfb6559c412bbabecee972379e050ed7acc526"
+      },
+      "final_message": "416b34f48a509082b290be7c16717aea09a92ef4",
       "deleted": [],
       "skipped": []
     },
