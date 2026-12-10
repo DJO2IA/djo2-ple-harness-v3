@@ -6,8 +6,9 @@ name: dev-artifacts
 # Runs by itself in batches every 8 hours (free model quotas): each batch takes the next tasks that have no
 # committed artifacts yet, until all 29 are done; then the scheduled runs find nothing to do.
 on:
-  schedule:
-    - cron: "17 */8 * * *"
+  # Scheduled runs on main were stopped on 10.12.2026 (owner decision): main still routed to a paid-only upstream
+  # and would have committed invalid zero artifacts to the v3 entry. Dev evaluation now runs by dispatch on
+  # branch ci/drop-paid-upstreams (see DJO2IA/djo2-ple-harness-v4, EVALUATION-LOG.md). The harness code is unchanged.
   workflow_dispatch:
     inputs:
       tasks:
