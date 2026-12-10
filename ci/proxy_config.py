@@ -4,13 +4,14 @@ from free gpt-oss-120b endpoints, for local dev-set runs only. The official eval
 
 Always included: OVH AI Endpoints anonymous access (no key). Optional, if the secret is set:
 CEREBRAS_API_KEY, SCALEWAY_API_KEY (free quota).
+Keyed upstreams are probed before each run and dropped on 401/402/403/404/410 (Cerebras answered 402 on 10.12.2026).
 Left out after tests: Groq (free tier allows only ~8k tokens per minute, far below one agent request), NVIDIA (gpt-oss-120b retired there, 410), SambaNova (asks for a payment method, 402),
 HF Inference Providers (free credits run out, 402).
 No upstream that may train on prompts (dataset terms: no training, fine-tuning or distillation).
 Judge aliases (`claude-opus-5-5-judge`, `gpt-oss-120b-judge`) go to the same model: local dev scores are an
 approximation; the leaderboard regrades every artifact with its own judge.
 """
-import json, os, sys
+import json, os, sys, urllib.request, urllib.error
 
 UPSTREAMS = [  # (env var for key or None, litellm model, api_base)
     (None, "openai/gpt-oss-120b", "http://127.0.0.1:4100/v1"),  # ci/noauth_shim.py -> OVH anonymous
@@ -20,10 +21,36 @@ UPSTREAMS = [  # (env var for key or None, litellm model, api_base)
 NAMES = ["gpt-oss-120b", "gpt-oss-120b-judge", "claude-opus-5-5-judge"]
 
 
+# Answers that mean "this key will not be served for free" (seen live 10.12.2026: Cerebras 402 "Payment required ...
+# Visit your billing tab" on every call, so half of all requests failed and every task scored 0).
+DEAD = {401, 402, 403, 404, 410}
+
+
+def probe(env, model, base):
+  """One 1-token request per keyed upstream before the run; drop it on a billing/auth/retired answer."""
+  if not env:
+    return True  # anonymous OVH goes through the shim, which handles its own rate limits
+  body = json.dumps({"model": model.split("/", 1)[1], "messages": [{"role": "user", "content": "ok"}], "max_tokens": 1}).encode()
+  req = urllib.request.Request(base.rstrip("/") + "/chat/completions", data=body, method="POST",
+                               headers={"content-type": "application/json", "authorization": "Bearer " + os.environ[env]})
+  try:
+    urllib.request.urlopen(req, timeout=30).read()
+    return True
+  except urllib.error.HTTPError as e:
+    if e.code in DEAD:
+      print(f"dropping {base.split('/')[2]}: HTTP {e.code}", file=sys.stderr)
+      return False
+    return True  # 429 / 5xx are transient: keep it, retries absorb them
+  except Exception:
+    return True
+
+
 def deployments():
   out = []
   for env, model, base in UPSTREAMS:
     if env and not os.environ.get(env):
+      continue
+    if os.environ.get("DJO2_SKIP_UPSTREAM_PROBE") != "1" and not probe(env, model, base):
       continue
     params = {"model": model, "api_base": base, "api_key": f"os.environ/{env}" if env else "none",
               "timeout": 600, "stream_timeout": 300}
