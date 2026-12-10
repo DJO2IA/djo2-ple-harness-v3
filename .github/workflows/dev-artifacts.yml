@@ -73,8 +73,10 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           sudo docker image prune -af >/dev/null; df -h / | tail -1
+      # Full history: the kit clones the entry repo (partial clone); from a shallow checkout that clone loops
+      # ("filtering not recognized by server") until the 300 s limit – every run since 06.12. failed at build.
       - uses: actions/checkout@v4
-        with: { path: entry }
+        with: { path: entry, fetch-depth: 0 }
       - uses: actions/checkout@v4
         with: { repository: google-research/ple, path: kit }
       - uses: astral-sh/setup-uv@v6
