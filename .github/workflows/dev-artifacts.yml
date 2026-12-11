@@ -14,11 +14,11 @@ on:
         description: "comma-separated task ids; empty = the next batch of tasks without artifacts; 'all' = all 29"
         default: ""
       parallel:
-        description: "max parallel tasks"
-        default: "5"
+        description: "max parallel tasks (1: the only free upstream is rate limited; 2+ parallel tasks hit 429 storms and the 6 h job limit)"
+        default: "1"
       batch:
         description: "tasks per batch when choosing missing ones"
-        default: "6"
+        default: "2"
 permissions:
   contents: write
 concurrency: { group: dev-artifacts, cancel-in-progress: false }
@@ -34,7 +34,7 @@ jobs:
         with: { path: entry }
       - uses: astral-sh/setup-uv@v6
       - id: p
-        env: { WANT: "${{ inputs.tasks }}", BATCH: "${{ inputs.batch || '6' }}" }
+        env: { WANT: "${{ inputs.tasks }}", BATCH: "${{ inputs.batch || '2' }}" }
         run: |
           cd "$GITHUB_WORKSPACE" && uv run --project kit python - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os, re
@@ -65,7 +65,7 @@ jobs:
     timeout-minutes: 360
     strategy:
       fail-fast: false
-      max-parallel: ${{ fromJSON(inputs.parallel || '5') }}
+      max-parallel: ${{ fromJSON(inputs.parallel || '1') }}
       matrix:
         task: ${{ fromJSON(needs.plan.outputs.tasks) }}
     steps:
