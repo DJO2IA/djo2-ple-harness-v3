@@ -804,11 +804,60 @@ class StreamCut(openai.OpenAIError):  # pylint: disable=g-bad-exception-name
   """
 
 
+class PolicyStop(Exception):
+  """Fail closed without starting another model or tool call."""
+
+
+class HarnessPolicy:
+  """Per-task shared accounting for normal, retry and compaction calls."""
+
+  def __init__(self):
+    self.calls = self.tools = self.tokens = 0
+    self.pending = False
+    self.blocked = False
+    self.max_calls = int(os.environ.get("DJO2_MAX_MODEL_CALLS", "32"))
+    self.max_tools = int(os.environ.get("DJO2_MAX_TOOL_CALLS", "96"))
+    self.max_tokens = int(os.environ.get("DJO2_MAX_TOTAL_TOKENS", "500000"))
+    if min(self.max_calls, self.max_tools, self.max_tokens) <= 0:
+      raise PolicyStop("INVALID_BUDGET_CONFIGURATION")
+
+  def stop(self, reason):
+    self.blocked = True
+    raise PolicyStop(reason)
+
+  def before_model(self, estimate, output, left, reserve):
+    if self.blocked or self.pending:
+      self.stop("INVALID_USAGE_ACCOUNTING")
+    if left is not None and left <= reserve:
+      self.stop("DEADLINE_RESERVE_REACHED")
+    if self.calls >= self.max_calls or self.tokens + estimate + output > self.max_tokens:
+      self.stop("MODEL_BUDGET_BLOCKED")
+    self.calls += 1
+    self.pending = True
+
+  def reconcile(self, usage):
+    values = [getattr(usage, key, None) for key in ("prompt_tokens", "completion_tokens")]
+    if not self.pending or any(type(v) is not int or v < 0 for v in values):
+      self.stop("INVALID_USAGE_ACCOUNTING")
+    self.pending = False
+    self.tokens += sum(values)
+    if self.tokens > self.max_tokens:
+      self.stop("TOKEN_BUDGET_EXCEEDED")
+
+  def before_tool(self, left, reserve):
+    if self.blocked or self.pending or self.tools >= self.max_tools:
+      self.stop("TOOL_BUDGET_BLOCKED")
+    if left is not None and left <= reserve:
+      self.stop("DEADLINE_RESERVE_REACHED")
+    self.tools += 1
+
+
 class Agent:
   """Manages the conversation, tool execution, and context compaction loop."""
 
   def __init__(self, session: taskbridge.Session):
     self.session = session
+    self.policy = HarnessPolicy()
     self.tools = list(TOOLS)
     self.mcp: dict[str, tuple[MCPServer, dict[str, Any]]] = {}
     self.messages: list[dict[str, Any]] = []
@@ -1363,6 +1412,7 @@ class Agent:
     """
     left = self.session.time_left()
     self.max_output = self.output_limit()
+    self.policy.before_model(self.estimate_prompt_tokens(), self.max_output, left, reserve)
     reply = Reply()
 
     async def read():
@@ -1499,10 +1549,7 @@ class Agent:
     Args:
       reply: Completed `Reply` from `stream()`.
     """
-    if reply.usage is None:
-      self.prompt_tokens = self.estimate_prompt_tokens()
-      return
-    self.prompt_tokens = reply.usage.prompt_tokens or 0
+    self.prompt_tokens = getattr(reply.usage, "prompt_tokens", None)
     await self.report(reply)
 
   async def report(self, reply: Reply) -> None:
@@ -1512,8 +1559,7 @@ class Agent:
       reply: Completed `Reply` whose `usage` should be reported.
     """
     usage = reply.usage
-    if usage is None:
-      return
+    self.policy.reconcile(usage)
     cached = (
         getattr(
             getattr(usage, "prompt_tokens_details", None), "cached_tokens", 0
@@ -1535,7 +1581,8 @@ class Agent:
     Returns:
       The tool output or error string.
     """
-    await self.session.log(f"{name} {json.dumps(args)[:400]}")
+    self.policy.before_tool(self.session.time_left(), self.finish_margin)
+    await self.session.log(f"tool: {name}")
     try:
       if name == "mcp_call":
         name, args = str(args.get("tool", "")), args.get("arguments") or {}
@@ -1820,7 +1867,12 @@ async def solve(session: taskbridge.Session) -> str:
       f" {len(session.mcp_servers)} MCP server(s)",
       file=sys.stderr,
   )
-  return await Agent(session).run()
+  try:
+    if MODEL != "google-cloud/gpt-oss-120b":
+      raise PolicyStop("DECLARED_MODEL_MISMATCH")
+    return await Agent(session).run()
+  except PolicyStop as exc:
+    return session.final_message or str(exc)
 
 
 if __name__ == "__main__":
