@@ -826,6 +826,10 @@ class HarnessPolicy:
     raise PolicyStop(reason)
 
   def before_model(self, estimate, output, left, reserve):
+    if any(type(v) is not int or v < 0 for v in (estimate, output)):
+      self.stop("INVALID_TOKEN_RESERVATION")
+    if not self.valid_window(left, reserve):
+      self.stop("INVALID_DEADLINE_WINDOW")
     if self.blocked or self.pending:
       self.stop("INVALID_USAGE_ACCOUNTING")
     if left is not None and left <= reserve:
@@ -844,7 +848,16 @@ class HarnessPolicy:
     if self.tokens > self.max_tokens:
       self.stop("TOKEN_BUDGET_EXCEEDED")
 
+  @staticmethod
+  def valid_window(left, reserve):
+    import math
+    def valid(v):
+      return type(v) in (int, float) and math.isfinite(v) and v >= 0
+    return valid(reserve) and (left is None or valid(left))
+
   def before_tool(self, left, reserve):
+    if not self.valid_window(left, reserve):
+      self.stop("INVALID_DEADLINE_WINDOW")
     if self.blocked or self.pending or self.tools >= self.max_tools:
       self.stop("TOOL_BUDGET_BLOCKED")
     if left is not None and left <= reserve:
