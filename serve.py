@@ -67,8 +67,8 @@ DIRECT_MCP_CHARS = 40_000
 # functions one request may offer (OpenAI's limit), the built-in four included
 MAX_TOOLS = 128
 KEEP_RECENT_RESULTS = 12
-FINISH_MARGIN_SEC = 180
-RETRY_WAITS = (5, 15, 30, 60, 120)
+FINISH_MARGIN_SEC = 300
+RETRY_WAITS = (2, 5, 15, 30, 60)
 # How endpoints word an error saying the conversation no longer fits (xAI's:
 # "maximum prompt length is N but the request contains M tokens"). OpenAI's
 # error for too many tools ("'tools': array too long") does not match.
@@ -128,7 +128,7 @@ client = openai.AsyncOpenAI(
     base_url=os.environ.get("MODEL_BASE_URL"),
     api_key=os.environ.get("MODEL_API_KEY") or "none",
     max_retries=0,
-    timeout=900,
+    timeout=180,
 )
 
 SYSTEM = """You are an expert engineer working on a task in a Linux container. Your tools act inside it: bash (it \
@@ -141,7 +141,7 @@ How to work (DJO² ledger-first method):
 - Work in small, verified steps. Compute numbers with code rather than by hand, keep units explicit in every calculation, and cross-check each key result with an independent method or a limiting case.
 - State assumptions explicitly in the deliverable when the task leaves something open, and choose the conservative option for safety-relevant values.
 - When the task says how the result is checked (a time limit, a format, a test), check it that way yourself.
-- Write each deliverable exactly where, under the name and in the format the task asks for. Write it early, then \
+- Prioritize a complete minimum compliant deliverable for every requested output before optimizing any single output. Never claim an unchecked result is verified.\n- Write each deliverable exactly where, under the name and in the format the task asks for. Write it early, then \
 improve it.
 - Produce office and binary formats (docx, xlsx, pdf, ...) with code, such as python3 and the libraries in the \
 container, so they are real files of that format.
@@ -869,6 +869,8 @@ class Agent:
       # what it streamed is the answer if the summary call fails too
       except CutOff:
         return await self.finish("Time is almost up.")
+      except openai.OpenAIError:
+        return await self.finish("Model unavailable; report only completed deliverables.")
       arguments = [parse_arguments(call) for call in reply.calls.values()]
       if reply.text or reply.calls:
         # A turn with neither (its output went to hidden reasoning, or a content
@@ -910,6 +912,11 @@ class Agent:
         continue
       nudges, head = 0, ""
       for call, args in zip(reply.calls.values(), arguments):
+        remaining = self.session.time_left()
+        if remaining is not None and remaining <= self.finish_margin:
+          result = "Skipped: finalization time reserve reached."
+          self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+          continue
         result = (
             await self.run_tool(call["name"], args)
             if isinstance(args, dict)
@@ -1110,7 +1117,7 @@ class Agent:
           continue
         # DJO²: an upstream that refuses one call (402/403/404 from a gateway in front of several hosts) may
         # answer the next one; retry it like a transient error instead of ending the task
-        if not (exc.status_code in (402, 403, 404, 408, 409, 429) or exc.status_code >= 500):
+        if not (exc.status_code in (408, 409, 429) or exc.status_code >= 500):
           raise
         failure = exc
       except StreamBadRequest as exc:
@@ -1126,12 +1133,12 @@ class Agent:
       left = self.session.time_left()
       if left is not None and left - wait < reserve:
         await self.session.log(
-            f"model call failed ({str(failure)[:300]}); no time left to wait"
+            f"model call failed ({type(failure).__name__}); no time left to wait"
             f" {wait}s"
         )
         raise OutOfTime(str(failure)[:300]) from failure
       await self.session.log(
-          f"model call failed ({str(failure)[:300]}); again in {wait}s"
+          f"model call failed ({type(failure).__name__}); again in {wait}s"
       )
       await asyncio.sleep(wait)
 
