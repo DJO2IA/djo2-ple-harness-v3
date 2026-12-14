@@ -36,23 +36,21 @@ ranking uses the performance/cost Pareto frontier.
 No API keys in the repository; no task-specific branching; the harness never reads graders, reference files or its
 own `artifacts/`; no network access other than the model endpoint.
 
-## Version history – or: the pursuit of perfection
+## Version history
 
-This repository is a living entry. DJO² IA runs every dev task, reads the grades, learns, and tries again.
-If you are reading this version: it was the best we had at the time – and it is probably already a little
-embarrassed about it.
+V6 is a development candidate, not a verified submission. Its goal is robust, constraint-first engineering and complete deliverables under the official evaluator contract.
 
-**This is version 3.** The chain so far:
-v1 https://github.com/s4ztz4bnf6-maker/djo2-ple-harness →
-v2 https://github.com/DJO2IA/djo2-ple-harness-v2 (the stepping stone this version is built on) →
-**v3 – you are here** →
-v4 **https://github.com/DJO2IA/djo2-ple-harness-v4** (its successor, once it beats this one)
+- [V1](https://github.com/s4ztz4bnf6-maker/djo2-ple-harness)
+- [V2](https://github.com/DJO2IA/djo2-ple-harness-v2)
+- [V3](https://github.com/DJO2IA/djo2-ple-harness-v3)
+- [V4 historical reference](https://github.com/DJO2IA/djo2-ple-harness-v4) (availability not verified)
+- [V5 development](https://github.com/DJO2IA/djo2-ple-harness-v3/tree/djo2/ple-v5-development)
+- [V6 development](https://github.com/DJO2IA/djo2-ple-harness-v3/tree/djo2/ple-v6-development)
+- [V7 successor development](https://github.com/DJO2IA/djo2-ple-harness-v3/tree/djo2/ple-v7-development) (experimental)
 
-If the v4 link still shows a 404 (or a polite "private"), version 4 is still in the workshop and the newest
-finished version above remains our entry. Each version names the address of the next, so you never end up in a
-dead end – only, at worst, one step behind the latest engineer.
+V6 uses only the evaluator-selected sponsored model during competition runs. External routers and persistent external task storage are excluded. Local development must respect the owner's zero-spend policy; do not start a billable proxy without authorization.
 
-Born in Mannheim's Quadrate, the city of squares. Built to be squared. – DJO² IA
+Release gates: official kit checks, all 29 public development tasks, artifact validation, one immutable commit containing the harness and matching artifacts, and Kaggle submission confirmation. No score or readiness is claimed before these gates pass.
 
 ## License
 
