@@ -4,7 +4,7 @@
 Runs without openai/websockets installed: minimal stubs are injected only if the real packages are missing.
 Run: python3 tests/test_agent_loop.py
 """
-import asyncio, importlib, os, sys, types, unittest
+import asyncio, importlib, os, subprocess, sys, tempfile, types, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -45,7 +45,7 @@ os.environ.setdefault("MODEL_API_KEY", "test")
 
 
 def load(**env):
-  for k in ("DJO2_VERIFY", "DJO2_VERIFY_MIN_SEC", "DJO2_REVIEWS"):
+  for k in ("DJO2_VERIFY", "DJO2_VERIFY_MIN_SEC", "DJO2_REVIEWS", "DJO2_DELIVERY"):
     os.environ.pop(k, None)
   os.environ.update(env)
   import serve
@@ -54,12 +54,24 @@ def load(**env):
 
 class Session:
   def __init__(self, left):
+    self.real = self.home = None  # a real directory for the tests that need a shell
     self.workdir, self.instruction, self.final_message, self._left = "/app", "Write /app/hello.txt", "", left
   def time_left(self):
     return self._left
 
   async def log(self, text):
-    pass
+    self.logs = getattr(self, "logs", []) + [text]
+  async def exec(self, command, timeout_sec=120):
+    if self.real is None:
+      raise load_error("no shell in this test")
+    r = subprocess.run(["bash", "-c", command], cwd=self.real, capture_output=True, text=True, timeout=timeout_sec,
+                       env={**os.environ, "HOME": self.home})
+    return {"exit_code": r.returncode, "output": r.stdout + r.stderr, "timed_out": False}
+
+
+def load_error(text):
+  import taskbridge
+  return taskbridge.TaskError(text)
 
 
 def reply(serve, text="", calls=None):
@@ -150,6 +162,110 @@ class AgentLoop(unittest.TestCase):
       txt = f.read()
     self.assertIn("model_api: google-cloud/", txt)
     self.assertTrue(os.path.exists(os.path.join(ROOT, "LICENSE")))
+
+
+class Delivery(unittest.TestCase):
+  """The delivery gate against a real shell and real files."""
+
+  def setUp(self):
+    self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+    self.work, self.home = os.path.join(self.tmp.name, "w"), os.path.join(self.tmp.name, "h")
+    os.mkdir(self.work); os.mkdir(self.home)
+    with open(os.path.join(self.work, "input.csv"), "w") as f:
+      f.write("given")
+    os.utime(os.path.join(self.work, "input.csv"), (1, 1))
+    self.addCleanup(lambda: os.path.exists("/tmp/.djo2_start") and os.remove("/tmp/.djo2_start"))
+
+  def go(self, s, script, left=3600, writes=None, times=None):
+    agent = s.Agent(Session(left)); ses = agent.session; ses.real, ses.home, ses.workdir = self.work, self.home, self.work
+    times = list(times or [])
+    async def connect_mcp(): return "none"
+    async def complete(**kw):
+      if times: ses._left = times.pop(0)
+      step = script.pop(0)
+      if isinstance(step, Exception): raise step
+      return step
+    async def run_tool(name, args):
+      path, text = args["path"], args["content"]
+      with open(os.path.join(self.home if path.startswith("~") else self.work, path.lstrip("~")), "w") as f:
+        f.write(text)
+      return "ok"
+    agent.connect_mcp, agent.complete, agent.run_tool = connect_mcp, complete, run_tool
+    return agent, asyncio.run(agent.run())
+
+  def w(self, s, path, text="x"):
+    import json
+    return reply(s, calls=[("write_file", json.dumps({"path": path, "content": text}))])
+
+  def users(self, agent):
+    return [m["content"] for m in agent.messages if m["role"] == "user"]
+
+  def test_answer_without_file_is_sent_back(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    agent, out = self.go(s, [self.w(s, "~memo.docx"), reply(s, "done"), self.w(s, "memo.md"), reply(s, "now done")])
+    self.assertEqual(out, "now done")
+    back = [u for u in self.users(agent) if "not accepted yet" in u]
+    self.assertEqual(len(back), 1)
+    self.assertIn("memo.docx", back[0])  # the stray is named
+
+  def test_gate_ends_after_two_rounds(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    script = [reply(s, "answer only")] * 3
+    agent, out = self.go(s, script)
+    self.assertEqual((out, agent.delivery_nudges, script), ("answer only", 2, []))
+
+  def test_good_file_passes_and_input_does_not_count(self):
+    s = load(DJO2_REVIEWS="0")
+    agent, out = self.go(s, [self.w(s, "r.json", "{}"), reply(s, "draft"), reply(s, "final")])
+    self.assertEqual((out, agent.delivery_nudges), ("final", 0))
+    report = [u for u in self.users(agent) if u.startswith(s.VERIFY_PROMPT)][0]
+    self.assertIn("r.json", report); self.assertNotIn("input.csv", report)
+
+  def test_damaged_files_are_reported(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    agent, out = self.go(s, [self.w(s, "a.docx", "plain text"), self.w(s, "b.pdf", "text"), self.w(s, "c.json", "{"),
+                             self.w(s, "d.csv", ""), reply(s, "done"), reply(s, "same"), reply(s, "same")])
+    back = [u for u in self.users(agent) if "not accepted yet" in u][0]
+    for name in ("a.docx", "b.pdf", "c.json", "d.csv"):
+      self.assertIn(name, back)
+
+  def test_warning_when_nothing_is_written_late(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    agent, _ = self.go(s, [self.w(s, "~n.txt"), self.w(s, "~n.txt"), self.w(s, "out.md"), reply(s, "ok")],
+                       left=10000, times=[9000, 6000, 3900, 3800])
+    tools = [m["content"] for m in agent.messages if m["role"] == "tool"]
+    self.assertEqual(["harness: no file" in t for t in tools], [False, True, False])
+
+  def test_dead_model_keeps_the_work(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    err = lambda: s.openai.OpenAIError("429")
+    agent, out = self.go(s, [self.w(s, "out.md"), err(), err()])
+    self.assertIn("out.md", out)
+
+  def test_dead_model_from_the_start_is_an_error(self):
+    s = load()
+    with self.assertRaises(s.openai.OpenAIError):
+      self.go(s, [s.openai.OpenAIError("429")])
+
+  def test_switch_off(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0", DJO2_DELIVERY="0")
+    _, out = self.go(s, [reply(s, "answer")])
+    self.assertEqual(out, "answer")
+
+
+class TimeCap(unittest.TestCase):
+  def left(self, cap, limit):
+    import taskbridge
+    os.environ["DJO2_TIME_CAP_SEC"] = cap
+    self.addCleanup(os.environ.pop, "DJO2_TIME_CAP_SEC", None)
+    left = taskbridge.Session(None, {"instruction": "", "limits": {"agent_timeout_sec": limit}}).time_left()
+    return None if left is None else round(left)
+
+  def test_cap(self):
+    self.assertEqual(self.left("100", 500), 100)
+    self.assertEqual(self.left("500", 100), 100)
+    self.assertEqual(self.left("", 500), 500)
+    self.assertEqual(self.left("100", None), 100)
 
 
 if __name__ == "__main__":

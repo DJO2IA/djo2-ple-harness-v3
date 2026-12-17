@@ -181,6 +181,52 @@ to run it.
 
 VERIFY_PROMPT = """Before this answer is accepted, run one verification pass (DJO² gate). Read /tmp/djo2_ledger.md and, for every line, check the actual files: does each deliverable exist at the exact path, in the requested format, open without errors and pass its schema or validator (run it)? Is every hard constraint met with margin, re-computed with code from the final values in the deliverable (not from memory)? Are units, totals and references consistent across all files? Fix anything that fails, using your tools. Then answer again with the final summary of the deliverables and key results."""
 
+# DJO² delivery gate: the harness itself looks at what the agent left behind, instead of trusting its summary.
+DELIVERY = os.environ.get("DJO2_DELIVERY", "1") != "0"
+DELIVERY_NUDGES = 2  # times an answer is sent back because no file, or a damaged one, was found
+START_MARK = "/tmp/.djo2_start"
+# Lists files written since the task started: "W" in the work directory, "S" documents outside it (strays), "B" files
+# in the work directory that are empty or do not open. Needs only sh and find; the open test needs python3.
+DELIVERY_SCRIPT = r"""
+[ -e /tmp/.djo2_start ] || exit 3
+find . -xdev \( -name .git -o -name __pycache__ -o -name node_modules -o -name .venv \) -prune -o -type f -newer /tmp/.djo2_start -print 2>/dev/null | head -200 | sed 's/^/W /'
+here=$(pwd -P)
+for d in /tmp "$HOME"; do
+  case "$here/" in "$d"/*) continue;; esac
+  find "$d" -xdev -maxdepth 4 -path "$here" -prune -o -type f -newer /tmp/.djo2_start \( -name '*.docx' -o -name '*.xlsx' -o -name '*.pdf' -o -name '*.csv' -o -name '*.ifc' -o -name '*.dxf' -o -name '*.md' -o -name '*.json' -o -name '*.pptx' \) ! -name 'djo2_*' -print 2>/dev/null | head -20 | sed 's/^/S /'
+done
+command -v python3 >/dev/null 2>&1 || exit 0
+python3 - <<'PY'
+import json, os, zipfile
+mark = os.path.getmtime("/tmp/.djo2_start"); seen = 0
+for base, dirs, files in os.walk("."):
+    dirs[:] = [d for d in dirs if d not in (".git", "__pycache__", "node_modules", ".venv")]
+    for name in files:
+        path = os.path.join(base, name)
+        try:
+            st = os.stat(path)
+            if st.st_mtime <= mark or seen >= 200:
+                continue
+            seen += 1
+            low, why = name.lower(), ""
+            if st.st_size == 0:
+                why = "empty" if not low.endswith((".py", ".lock", ".log")) and not name.startswith(".") else ""
+            elif low.endswith((".docx", ".xlsx", ".pptx", ".zip")):
+                with zipfile.ZipFile(path) as z:
+                    why = "damaged archive" if st.st_size < 50_000_000 and z.testzip() else ""
+            elif low.endswith(".json") and st.st_size < 20_000_000:
+                with open(path, encoding="utf-8-sig") as f:
+                    json.load(f)
+            elif low.endswith(".pdf"):
+                with open(path, "rb") as f:
+                    why = "" if b"%PDF-" in f.read(1024) else "not a PDF"
+        except (OSError, ValueError, zipfile.BadZipFile) as exc:
+            why = f"does not open: {type(exc).__name__}"
+        if why:
+            print("B", path, "(" + why + ")")
+PY
+"""
+
 SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Write notes that let you \
 continue without them: what the task requires, what you found in the files, every file you created or changed (with \
 its path and state), the numbers and decisions so far, and what remains to do. Be specific."""
@@ -837,6 +883,9 @@ class Agent:
     self.output_ceiling = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
     self.verified = os.environ.get("DJO2_VERIFY", "1") == "0"  # one ledger verification pass per task
     self.reviews = 0  # independent review rounds done
+    self.delivery_nudges = 0  # answers sent back by the delivery gate
+    self.delivery_due: list[float] = []  # seconds left at which to warn that nothing is delivered yet
+    self.worked = False  # whether any tool ran: without it a dead endpoint is an error, not an answer
     self.context_window: int | None = None  # learned from a context-full error
     self.max_output = self.output_ceiling  # the limit the last call asked for
     # max_tokens once an endpoint refuses this one
@@ -873,6 +922,10 @@ class Agent:
         },
         {"role": "user", "content": self.session.instruction},
     ]
+    if DELIVERY:
+      await self.mark_start()
+      if left is not None:
+        self.delivery_due = [left * 0.65, left * 0.4, left * 0.15]
     # head: the text of an answer cut off at the output limit
     nudges, head = 0, ""
     while True:
@@ -888,6 +941,12 @@ class Agent:
       # what it streamed is the answer if the summary call fails too
       except CutOff:
         return await self.finish("Time is almost up.")
+      except (openai.OpenAIError, StreamCut) as exc:
+        # DJO²: a model that stops answering must not discard finished files (the run would count as crashed)
+        if not self.worked:
+          raise
+        await self.session.log(f"DJO² model gave up, closing with the files delivered: {type(exc).__name__}")
+        return await self.finish("The model endpoint failed.")
       arguments = [parse_arguments(call) for call in reply.calls.values()]
       if reply.text or reply.calls:
         # A turn with neither (its output went to hidden reasoning, or a content
@@ -914,7 +973,7 @@ class Agent:
         if visible(reply.text) and not self.verified and self.time_for_verification():
           # DJO² gate: one verification pass against the requirements ledger before the answer is final
           self.verified = True
-          self.messages.append({"role": "user", "content": VERIFY_PROMPT})
+          self.messages.append({"role": "user", "content": VERIFY_PROMPT + await self.delivery_report()})
           continue
         if visible(reply.text) and self.reviews < REVIEWS and self.time_for_review():
           # DJO² team: an independent reviewer (fresh context, same model) checks the work; the author fixes
@@ -930,6 +989,12 @@ class Agent:
                     "their exact paths, update /tmp/djo2_ledger.md, then answer again with the final summary."
                 ),
             })
+            continue
+        if visible(reply.text) and self.delivery_nudges < DELIVERY_NUDGES and self.time_to_deliver():
+          problem = await self.delivery_problem()
+          if problem:
+            self.delivery_nudges += 1
+            self.messages.append({"role": "user", "content": problem})
             continue
         if visible(reply.text) or nudges >= 2:
           return text or self.session.final_message
@@ -949,6 +1014,7 @@ class Agent:
             if isinstance(args, dict)
             else args
         )
+        self.worked = True
         if reply.finish == "length" and isinstance(args, str):
           result += (
               f" Your reply hit the {self.max_output}-token output limit; write"
@@ -959,9 +1025,86 @@ class Agent:
         )
       left = self.session.time_left()
       if left is not None:
-        self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
+        self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]" + await self.delivery_warning(left)
       if self.prompt_tokens > self.compact_at():
         await self.compact()
+
+  async def mark_start(self) -> None:
+    """Creates the time stamp that tells files the agent wrote from files the task came with."""
+    try:
+      # one second back: file systems with coarse time stamps must not hide the first file
+      await self.session.exec(f"touch -d '1 second ago' {START_MARK} 2>/dev/null || touch {START_MARK}", 30)
+    except (taskbridge.TaskError, KeyError) as exc:
+      await self.session.log(f"DJO² delivery gate off: {str(exc)[:200]}")
+
+  async def delivery(self) -> dict[str, list[str]] | None:
+    """Returns the files written since the start as {"W": work directory, "S": strays, "B": damaged}, None if unknown."""
+    if not DELIVERY:
+      return None
+    try:
+      result = await self.session.exec(DELIVERY_SCRIPT, 60)
+    except (taskbridge.TaskError, KeyError):
+      return None
+    if result.get("exit_code") != 0 or result.get("timed_out"):
+      return None
+    found: dict[str, list[str]] = {"W": [], "S": [], "B": []}
+    for line in str(result.get("output") or "").splitlines():
+      if line[:2] in ("W ", "S ", "B "):
+        found[line[0]].append(line[2:])
+    return found
+
+  def time_to_deliver(self) -> bool:
+    """True if enough time remains to write or repair a file before the wrap-up window."""
+    left = self.session.time_left()
+    return left is None or left > self.finish_margin + 120
+
+  async def delivery_report(self) -> str:
+    """Returns the harness's own file listing, to check the ledger against."""
+    found = await self.delivery()
+    if found is None:
+      return ""
+    text = (
+        f"\n\nFiles the harness finds in {self.session.workdir} that were written or changed since the start:\n"
+        + ("\n".join(found["W"][:60]) or "(none)")
+    )
+    if found["B"]:
+      text += "\nThese are empty or do not open:\n" + "\n".join(found["B"][:20])
+    if found["S"]:
+      text += "\nDocuments outside the work directory, which are not collected unless the task names that path:\n" + "\n".join(found["S"][:20])
+    return text
+
+  async def delivery_problem(self) -> str:
+    """Returns what to tell the agent when its answer has no usable files behind it, or ''."""
+    found = await self.delivery()
+    if found is None or (found["W"] and not found["B"]):
+      return ""
+    if found["B"]:
+      what = "These files are empty or do not open:\n" + "\n".join(found["B"][:20])
+    else:
+      what = f"No file in {self.session.workdir} was written or changed since the task started."
+      if found["S"]:
+        what += " These documents lie outside it and may not be collected:\n" + "\n".join(found["S"][:20])
+    await self.session.log(f"DJO² delivery gate: {what[:300]}")
+    return (
+        f"Your answer is not accepted yet. {what}\n\nWrite or repair every deliverable the task asks for now, at the exact"
+        " path and in the format it names, then answer again with the final summary. If the task asks for no file at all,"
+        " or names a path elsewhere that you did write, repeat your complete answer."
+    )
+
+  async def delivery_warning(self, left: float) -> str:
+    """Returns a note for the agent when a checkpoint has passed and nothing is delivered yet, or ''."""
+    if not self.delivery_due or left > self.delivery_due[0]:
+      return ""
+    while self.delivery_due and left <= self.delivery_due[0]:
+      self.delivery_due.pop(0)
+    found = await self.delivery()
+    if found is None or found["W"]:
+      return ""
+    await self.session.log("DJO² checkpoint: nothing delivered yet")
+    return (
+        f"\n[harness: no file in {self.session.workdir} has been written yet. Write a complete first version of every"
+        " deliverable now, at the exact path the task names, and improve it afterwards.]"
+    )
 
   def time_for_review(self) -> bool:
     """True if enough time remains for an independent review round and the fixes after it."""
@@ -1047,9 +1190,12 @@ class Agent:
               await self.complete(tool_choice="none", reserve=reserve, head="")
           ).text
       )
-    except (CutOff, openai.OpenAIError, OutOfTime):
+    except (CutOff, openai.OpenAIError, OutOfTime, StreamCut):
       text = ""
-    return text or self.session.final_message
+    if text or self.session.final_message:
+      return text or self.session.final_message
+    found = await self.delivery()
+    return "Delivered files:\n" + "\n".join(found["W"][:60]) if found and found["W"] else ""
 
   async def connect_mcp(self) -> str:
     """Connects to the task's MCP servers and registers their tools.
@@ -1211,8 +1357,8 @@ class Agent:
       tries += 1
       wait = next(waits, None)
       if wait is None:
-        if tries > 40:
-          raise failure
+        if tries > 40 and self.session.time_left() is None:
+          raise failure  # with a deadline, OutOfTime below ends the waiting
         wait = 180
       left = self.session.time_left()
       if left is not None and left - wait < reserve:
