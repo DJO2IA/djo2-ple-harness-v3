@@ -1,6 +1,6 @@
 # Copyright 2026 Ta-Yoshua Lubuimi (DJO² IA). Licensed under the Apache License, Version 2.0.
 # Produces the entry's dev-set artifacts with the official eval/run.py: one job per dev task, then the
-# official `kit artifacts --from` merge, then commits artifacts/ to main. Model: gpt-oss-120b through a
+# official `kit artifacts --from` merge, then commits artifacts/ to the branch the run was started on. Model: gpt-oss-120b through a
 # local LiteLLM proxy over free endpoints (ci/proxy_config.py). Needs the HF_TOKEN secret (dataset access).
 name: dev-artifacts
 # Runs by itself in batches every 8 hours (free model quotas): each batch takes the next tasks that have no
@@ -117,8 +117,9 @@ jobs:
       - name: Grading result (our own dev feedback)
         if: always()
         run: |
-          for f in $(find run -path '*verifier*' \( -name 'reward*' -o -name '*.json' -o -name 'test-stdout.txt' \) -size -200k 2>/dev/null | head -8); do
-            echo "== $f"; head -c 6000 "$f"; echo
+          # reward values only: grader criteria and reference data must never reach the (public) log
+          for f in $(find run -path 'run/tasks' -prune -o -path '*/verifier/reward.*' -size -20k -print 2>/dev/null); do
+            echo "== $f"; grep -oE '"?[A-Za-z_]*"?[: ]*-?[0-9]+(\.[0-9]+)?' "$f" | head -20
           done
       - name: Proxy log tail
         if: always()
@@ -129,8 +130,8 @@ jobs:
           name: task-${{ matrix.task }}
           path: |
             entry/artifacts
-            run/**/*.json
-            run/**/*.log
+            run/attempt*/**/*.log
+            run/attempt*/**/verifier/reward.*
           include-hidden-files: true
           if-no-files-found: warn
   merge:
@@ -161,5 +162,6 @@ jobs:
           [ -d artifacts ] || { echo "no artifacts to commit"; exit 0; }
           git add -A artifacts
           git diff --cached --quiet && { echo "nothing to commit"; exit 0; }
-          git -c user.name="DJO2 IA" -c user.email="s4ztz4bnf6@users.noreply.github.com" commit -m "dev artifacts (eval/run.py, gpt-oss-120b)"
-          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 10; done
+          git config user.name "DJO2 IA"; git config user.email "s4ztz4bnf6@users.noreply.github.com"
+          git commit -m "dev artifacts (eval/run.py, gpt-oss-120b)"
+          for i in 1 2 3; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && break; sleep 10; done

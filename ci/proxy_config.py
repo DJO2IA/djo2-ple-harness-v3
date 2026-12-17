@@ -53,7 +53,7 @@ def deployments():
     if os.environ.get("DJO2_SKIP_UPSTREAM_PROBE") != "1" and not probe(env, model, base):
       continue
     params = {"model": model, "api_base": base, "api_key": f"os.environ/{env}" if env else "none",
-              "timeout": 600, "stream_timeout": 300}
+              "timeout": 850, "stream_timeout": 850}  # longer than the shim's queue wait (600 s)
     out.append(params)
   return out
 
@@ -63,10 +63,10 @@ def main(path):
   cfg = {
       "model_list": [{"model_name": n, "litellm_params": dict(p)} for n in NAMES for p in deps],
       # no cooldowns: one upstream with a bogus rate-limit reset (a timestamp read as seconds) must never lock the
-      # only route for days; rate limits are absorbed by retries here and by backoff in ci/noauth_shim.py
-      "router_settings": {"routing_strategy": "simple-shuffle", "num_retries": 4, "retry_after": 10,
+      # only route for days; rate limits are absorbed by the pacing in ci/noauth_shim.py; few retries here, they would only lengthen its queue
+      "router_settings": {"routing_strategy": "simple-shuffle", "num_retries": 1, "retry_after": 10,
                           "disable_cooldowns": True},
-      "litellm_settings": {"drop_params": True, "request_timeout": 600, "num_retries": 4},
+      "litellm_settings": {"drop_params": True, "request_timeout": 850, "num_retries": 1},
       "general_settings": {"master_key": "os.environ/MODEL_PROXY_KEY"},
   }
   with open(path, "w") as f:

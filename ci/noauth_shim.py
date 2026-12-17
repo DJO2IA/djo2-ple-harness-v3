@@ -1,10 +1,42 @@
 # Copyright 2026 Ta-Yoshua Lubuimi (DJO² IA). Licensed under the Apache License, Version 2.0.
 """Local pass-through to an anonymous OpenAI-compatible endpoint: drops the Authorization header
 (LiteLLM always sends one; OVH AI Endpoints' anonymous access refuses any key) and streams the reply back."""
-import http.client, random, sys, time, urllib.parse
+import http.client, os, random, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UP = urllib.parse.urlsplit(sys.argv[2])  # e.g. https://oai.endpoints.kepler.ai.cloud.ovh.net/v1
+
+# OVH documents 2 requests per minute, per IP and per model, for anonymous access. Refused requests come back fast, so
+# retrying after a few seconds only keeps the window full (the 6 h stalls of 11.12.2026). Every upstream call, retries
+# included, therefore takes the next slot of one shared schedule.
+GAP = float(os.environ.get("SHIM_MIN_GAP_SEC", "32"))
+MAX_WAIT = float(os.environ.get("SHIM_MAX_WAIT_SEC", "600"))
+_lock, _next, _stats = threading.Lock(), 0.0, {"ok": 0, "busy": 0}
+
+
+def take_slot(deadline):
+  """Waits for the next free slot; False (and no slot used) if it lies beyond the deadline."""
+  global _next
+  with _lock:
+    at = max(time.time(), _next)
+    if at > deadline:
+      return False
+    _next = at + GAP
+  time.sleep(max(0.0, at - time.time()))
+  return True
+
+
+def push_back(sec):
+  """After a refusal: nobody calls again for `sec` seconds."""
+  global _next
+  with _lock:
+    _next = max(_next, time.time() + sec)
+
+
+def count(kind):
+  with _lock:
+    _stats[kind] += 1
+    sys.stderr.write(f"upstream calls: {_stats['ok']} answered, {_stats['busy']} refused or failed\n"); sys.stderr.flush()
 
 
 class H(BaseHTTPRequestHandler):
@@ -17,10 +49,11 @@ class H(BaseHTTPRequestHandler):
     body = self.rfile.read(int(self.headers.get("content-length") or 0)) if method == "POST" else None
     path = UP.path.rstrip("/") + self.path.removeprefix("/v1")
     hdrs = {"content-type": self.headers.get("content-type", "application/json"), "accept": "*/*"}
-    # anonymous access is rate limited: wait briefly and retry 429/5xx here (up to ~2 min), then hand the error
-    # back so the router can try another host and the harness can retry, instead of one call hanging for long
-    deadline, wait = time.time() + 120, 5.0
-    while True:
+    deadline = time.time() + MAX_WAIT
+    r = conn = None
+    while take_slot(deadline):
+      if conn is not None:
+        conn.close()
       conn = http.client.HTTPSConnection(UP.hostname, UP.port or 443, timeout=900)
       try:
         conn.request(method, path, body=body, headers=hdrs)
@@ -28,20 +61,18 @@ class H(BaseHTTPRequestHandler):
       except OSError:
         r = None
       if r is not None and r.status not in (429, 500, 502, 503, 504):
+        count("ok")
         break
-      if time.time() + wait > deadline:
-        if r is None:
-          self.send_error(502); return
-        break
+      count("busy")
+      ra = 0.0
       if r is not None:
         try:
           ra = float(r.getheader("retry-after") or 0)
         except ValueError:
-          ra = 0
-        r.read(); conn.close()
-        wait = min(max(wait, ra if 0 < ra <= 60 else wait), 60)
-      sys.stderr.write(f"upstream busy ({r.status if r else 'error'}), retry in {wait:.0f}s\n")
-      time.sleep(wait + random.uniform(0, 3)); wait = min(wait * 1.6, 60)
+          pass
+      push_back((ra if 0 < ra <= 120 else 60) + random.uniform(0, 3))
+    if r is None:
+      self.send_error(503); return
     self.send_response(r.status)
     for k, v in r.getheaders():
       if k.lower() not in ("transfer-encoding", "connection", "content-length", "content-encoding"):
