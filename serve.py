@@ -61,22 +61,14 @@ CACHE_MARK = "claude" in MODEL.lower()
 COMPACT_AT_TOKENS = int(os.environ.get("COMPACT_AT_TOKENS", "150000"))
 # DJO²: minimum time (seconds) beyond the wrap-up window needed to run the verification pass
 VERIFY_MIN_SEC = int(os.environ.get("DJO2_VERIFY_MIN_SEC", "600"))
-# DJO²: independent review rounds after the answer, while plenty of time is left (team of roles, one model)
-REVIEWS = int(os.environ.get("DJO2_REVIEWS", "2"))
-REVIEW_MIN_SEC = int(os.environ.get("DJO2_REVIEW_MIN_SEC", "1800"))
-REVIEW_MAX_SEC = int(os.environ.get("DJO2_REVIEW_MAX_SEC", "2400"))
-REVIEW_PROMPT = """You are the independent checking engineer (DJO² review). Another engineer produced the deliverables for the task below; you have not seen their work or reasoning. Check it as a licensed reviewer would, using your tools: read the task and every file it provides that matters, the requirements ledger at /tmp/djo2_ledger.md if it exists, and every deliverable. Check: each deliverable exists at the exact path, in the requested format, opens with a standard reader and passes any schema or validator; every hard constraint holds, re-computed independently with code; the numbers are right and consistent across files; nothing the task asks for is missing. Do NOT change any deliverable – only read and compute (scratch files go under /tmp). Finish with a numbered list of concrete defects, each with file, location and the correct value or fix, most severe first. If you find no defect that matters, answer exactly: NO DEFECTS.
-
-The task:
-"""
 TOOL_RESULT_CHARS = 30_000
 # MCP tools are offered as functions up to this many characters of JSON in all
 DIRECT_MCP_CHARS = 40_000
 # functions one request may offer (OpenAI's limit), the built-in four included
 MAX_TOOLS = 128
 KEEP_RECENT_RESULTS = 12
-FINISH_MARGIN_SEC = 180
-RETRY_WAITS = (5, 15, 30, 60, 120)
+FINISH_MARGIN_SEC = 300
+RETRY_WAITS = (2, 5, 15, 30, 60)
 # How endpoints word an error saying the conversation no longer fits (xAI's:
 # "maximum prompt length is N but the request contains M tokens"). OpenAI's
 # error for too many tools ("'tools': array too long") does not match.
@@ -136,7 +128,7 @@ client = openai.AsyncOpenAI(
     base_url=os.environ.get("MODEL_BASE_URL"),
     api_key=os.environ.get("MODEL_API_KEY") or "none",
     max_retries=0,
-    timeout=900,
+    timeout=180,
 )
 
 SYSTEM = """You are an expert engineer working on a task in a Linux container. Your tools act inside it: bash (it \
@@ -149,20 +141,10 @@ How to work (DJO² ledger-first method):
 - Work in small, verified steps. Compute numbers with code rather than by hand, keep units explicit in every calculation, and cross-check each key result with an independent method or a limiting case.
 - State assumptions explicitly in the deliverable when the task leaves something open, and choose the conservative option for safety-relevant values.
 - When the task says how the result is checked (a time limit, a format, a test), check it that way yourself.
-- Write each deliverable exactly where, under the name and in the format the task asks for. Write it early, then \
+- Prioritize a complete minimum compliant deliverable for every requested output before optimizing any single output. Never claim an unchecked result is verified.\n- Write each deliverable exactly where, under the name and in the format the task asks for. Write it early, then \
 improve it.
 - Produce office and binary formats (docx, xlsx, pdf, ...) with code, such as python3 and the libraries in the \
 container, so they are real files of that format.
-- Validate every structured deliverable against its standard before you finish, with the tools in the container: \
-a JSON or CSV schema the task provides (jsonschema, or a script that checks every column and type), a model \
-exchange format with its own validator (for example ifcopenshell.validate for IFC, or the library's own reader), \
-a script by actually running it. A file that fails its schema usually scores zero, however good the engineering is. \
-Reviewers read documents through standard readers: read every document deliverable back as text with one \
-(python-docx for .docx, openpyxl for .xlsx, pdftotext for .pdf). Plain text saved under an office or PDF \
-extension is unreadable to them; for a legacy .doc, write real Word content (for example a .docx made with \
-python-docx, converted with LibreOffice if it is available) rather than plain text.
-- Never move, rename or delete a deliverable once written. If the task also asks for an archive or package, build \
-it from copies and keep every file at the exact path the task names.
 - Before you finish, open every deliverable again and check that it is complete, readable and consistent with the numbers in your calculations, then tick off every line of the ledger with evidence.
 - You have about {minutes} minutes in total; the time left is shown after the results of your tools.
 
@@ -179,7 +161,7 @@ The task also offers its own tools, listed below by server. Call mcp_find to see
 to run it.
 {catalog}"""
 
-VERIFY_PROMPT = """Before this answer is accepted, run one verification pass (DJO² gate). Read /tmp/djo2_ledger.md and, for every line, check the actual files: does each deliverable exist at the exact path, in the requested format, open without errors and pass its schema or validator (run it)? Is every hard constraint met with margin, re-computed with code from the final values in the deliverable (not from memory)? Are units, totals and references consistent across all files? Fix anything that fails, using your tools. Then answer again with the final summary of the deliverables and key results."""
+VERIFY_PROMPT = """Before this answer is accepted, run one verification pass (DJO² gate). Read /tmp/djo2_ledger.md and, for every line, check the actual files: does each deliverable exist at the exact path, in the requested format, and open without errors? Is every hard constraint met with margin, re-computed with code from the final values in the deliverable (not from memory)? Are units, totals and references consistent across all files? Fix anything that fails, using your tools. Then answer again with the final summary of the deliverables and key results."""
 
 SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Write notes that let you \
 continue without them: what the task requires, what you found in the files, every file you created or changed (with \
@@ -836,7 +818,6 @@ class Agent:
     # when the context window has less room beside the prompt.
     self.output_ceiling = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
     self.verified = os.environ.get("DJO2_VERIFY", "1") == "0"  # one ledger verification pass per task
-    self.reviews = 0  # independent review rounds done
     self.context_window: int | None = None  # learned from a context-full error
     self.max_output = self.output_ceiling  # the limit the last call asked for
     # max_tokens once an endpoint refuses this one
@@ -888,6 +869,8 @@ class Agent:
       # what it streamed is the answer if the summary call fails too
       except CutOff:
         return await self.finish("Time is almost up.")
+      except openai.OpenAIError:
+        return await self.finish("Model unavailable; report only completed deliverables.")
       arguments = [parse_arguments(call) for call in reply.calls.values()]
       if reply.text or reply.calls:
         # A turn with neither (its output went to hidden reasoning, or a content
@@ -916,21 +899,6 @@ class Agent:
           self.verified = True
           self.messages.append({"role": "user", "content": VERIFY_PROMPT})
           continue
-        if visible(reply.text) and self.reviews < REVIEWS and self.time_for_review():
-          # DJO² team: an independent reviewer (fresh context, same model) checks the work; the author fixes
-          self.reviews += 1
-          findings = await self.review()
-          if findings and "NO DEFECTS" not in findings.upper()[:200]:
-            self.messages.append({
-                "role": "user",
-                "content": (
-                    "An independent checking engineer reviewed your deliverables and reports these defects:\n"
-                    + findings[:12000]
-                    + "\n\nFix every defect that is real (verify each one with your tools first), keep all files at "
-                    "their exact paths, update /tmp/djo2_ledger.md, then answer again with the final summary."
-                ),
-            })
-            continue
         if visible(reply.text) or nudges >= 2:
           return text or self.session.final_message
         nudges += 1  # only consecutive empty turns end the run
@@ -944,6 +912,11 @@ class Agent:
         continue
       nudges, head = 0, ""
       for call, args in zip(reply.calls.values(), arguments):
+        remaining = self.session.time_left()
+        if remaining is not None and remaining <= self.finish_margin:
+          result = "Skipped: finalization time reserve reached."
+          self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+          continue
         result = (
             await self.run_tool(call["name"], args)
             if isinstance(args, dict)
@@ -962,57 +935,6 @@ class Agent:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
       if self.prompt_tokens > self.compact_at():
         await self.compact()
-
-  def time_for_review(self) -> bool:
-    """True if enough time remains for an independent review round and the fixes after it."""
-    left = self.session.time_left()
-    return left is None or left > self.finish_margin + REVIEW_MIN_SEC
-
-  async def review(self) -> str:
-    """Runs one independent review in a fresh conversation and returns its findings ('' on failure).
-
-    The reviewer uses the same model and tools but none of the author's context; the author's conversation is
-    restored afterwards. Time-boxed to REVIEW_MAX_SEC or a third of the time left beyond the wrap-up window.
-    """
-    saved, saved_tokens = self.messages, self.prompt_tokens
-    left = self.session.time_left()
-    budget = REVIEW_MAX_SEC if left is None else min(REVIEW_MAX_SEC, (left - self.finish_margin) / 3)
-    start = asyncio.get_running_loop().time()
-    self.messages = [
-        saved[0],
-        {"role": "user", "content": REVIEW_PROMPT + self.session.instruction},
-    ]
-    self.prompt_tokens = 0
-    findings = ""
-    await self.session.log(f"DJO² review {self.reviews}: independent check ({int(budget // 60)} min)")
-    try:
-      for _ in range(80):
-        if asyncio.get_running_loop().time() - start > budget:
-          self.messages.append({"role": "user", "content": "Time for the review is up. Answer now with your numbered list of defects (or NO DEFECTS)."})
-          reply = await self.complete(tool_choice="none")
-          findings = visible(reply.text)
-          break
-        reply = await self.complete()
-        if reply.text or reply.calls:
-          self.messages.append(reply.message())
-        if not reply.calls:
-          findings = visible(reply.text)
-          if findings:
-            break
-          self.messages.append({"role": "user", "content": "Continue the review; finish with the numbered list of defects or NO DEFECTS."})
-          continue
-        for call in reply.calls.values():
-          args = parse_arguments(call)
-          result = await self.run_tool(call["name"], args) if isinstance(args, dict) else args
-          self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
-        if self.prompt_tokens > self.compact_at():
-          await self.compact()
-    except (OutOfTime, CutOff, openai.APIError, StreamCut) as exc:
-      await self.session.log(f"DJO² review stopped: {str(exc)[:200]}")
-    finally:
-      self.messages, self.prompt_tokens = saved, saved_tokens
-    await self.session.log(f"DJO² review {self.reviews} findings: {findings[:300]!r}")
-    return findings
 
   def time_for_verification(self) -> bool:
     """True if enough time remains for a verification pass before the wrap-up window."""
@@ -1183,7 +1105,6 @@ class Agent:
     """
     reserve = self.finish_margin if reserve is None else reserve
     waits = iter(RETRY_WAITS)
-    tries = 0
     while True:
       try:
         reply = await self.stream(self.messages, tool_choice, reserve, head)
@@ -1196,7 +1117,7 @@ class Agent:
           continue
         # DJO²: an upstream that refuses one call (402/403/404 from a gateway in front of several hosts) may
         # answer the next one; retry it like a transient error instead of ending the task
-        if not (exc.status_code in (402, 403, 404, 408, 409, 429) or exc.status_code >= 500):
+        if not (exc.status_code in (408, 409, 429) or exc.status_code >= 500):
           raise
         failure = exc
       except StreamBadRequest as exc:
@@ -1206,23 +1127,18 @@ class Agent:
       # a connection error, a timeout, or a stream that errored or ended early
       except (openai.APIError, StreamCut) as exc:
         failure = exc
-      # DJO²: stay patient while the task still has time. A busy model endpoint usually recovers within minutes;
-      # giving up early throws away hours of work. After the listed waits, retry every 180 s, up to 40 tries.
-      tries += 1
       wait = next(waits, None)
       if wait is None:
-        if tries > 40:
-          raise failure
-        wait = 180
+        raise failure
       left = self.session.time_left()
       if left is not None and left - wait < reserve:
         await self.session.log(
-            f"model call failed ({str(failure)[:300]}); no time left to wait"
+            f"model call failed ({type(failure).__name__}); no time left to wait"
             f" {wait}s"
         )
         raise OutOfTime(str(failure)[:300]) from failure
       await self.session.log(
-          f"model call failed ({str(failure)[:300]}); again in {wait}s"
+          f"model call failed ({type(failure).__name__}); again in {wait}s"
       )
       await asyncio.sleep(wait)
 

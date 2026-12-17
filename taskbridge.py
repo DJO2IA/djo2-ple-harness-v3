@@ -210,7 +210,12 @@ class Session:
     self._waiting[rid] = future
     try:
       try:
-        await self._send(frame)
+        remaining = self.time_left()
+        if remaining is not None and remaining <= 0:
+          raise Cancelled("task deadline elapsed")
+        await asyncio.wait_for(self._send(frame), timeout=remaining)
+      except asyncio.TimeoutError:
+        raise Cancelled("task deadline elapsed") from None
       except ConnectionClosed:
         self.cancelled.set()
         if future.done() and not future.cancelled():
@@ -218,9 +223,19 @@ class Session:
           # asyncio logs it as never retrieved
           future.exception()
         raise Cancelled() from None
-      return await future
+      try:
+        remaining = self.time_left()
+        if remaining is not None and remaining <= 0:
+          raise Cancelled("task deadline elapsed")
+        return await asyncio.wait_for(future, timeout=remaining)
+      except asyncio.TimeoutError:
+        raise Cancelled("task deadline elapsed") from None
     finally:
       self._waiting.pop(rid, None)
+      if not future.done():
+        future.cancel()
+      elif not future.cancelled():
+        future.exception()
 
   async def exec(self, command: str, timeout_sec: int = 120) -> dict[str, Any]:
     """Runs `bash -c command` inside the task container in `workdir`.
