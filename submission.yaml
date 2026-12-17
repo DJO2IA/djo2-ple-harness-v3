@@ -21,3 +21,5 @@ serve: /opt/harness/venv/bin/python {src}/serve.py
 # gpt-oss 120B has a 131,072-token context window: compact at 90,000 to leave room for the 32,000-token reply.
 env:
   COMPACT_AT_TOKENS: "90000"
+  # 4.5 h: the dev evaluation runs in 6 h CI jobs and the grader needs the rest (runs of 11.12.2026 were cut off ungraded).
+  DJO2_TIME_CAP_SEC: "16200"

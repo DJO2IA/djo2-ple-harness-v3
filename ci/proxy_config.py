@@ -50,6 +50,10 @@ def deployments():
   for env, model, base in UPSTREAMS:
     if env and not os.environ.get(env):
       continue
+    if env and env not in os.environ.get("DJO2_FREE_KEYS", "").split(","):
+      # zero-spend gate: a key may belong to an account that bills, and a probe cannot tell free from paid use
+      print(f"skipping {base.split('/')[2]}: {env} is not listed as free in DJO2_FREE_KEYS", file=sys.stderr)
+      continue
     if os.environ.get("DJO2_SKIP_UPSTREAM_PROBE") != "1" and not probe(env, model, base):
       continue
     params = {"model": model, "api_base": base, "api_key": f"os.environ/{env}" if env else "none",
@@ -60,6 +64,8 @@ def deployments():
 
 def main(path):
   deps = deployments()
+  if not deps:
+    sys.exit("zero-spend gate: no free upstream, nothing is started")
   cfg = {
       "model_list": [{"model_name": n, "litellm_params": dict(p)} for n in NAMES for p in deps],
       # no cooldowns: one upstream with a bogus rate-limit reset (a timestamp read as seconds) must never lock the

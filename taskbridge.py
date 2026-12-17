@@ -96,6 +96,10 @@ class Session:
         else []
     )
     budget = self.limits.get("agent_timeout_sec")
+    # DJO²: optional cap below the task's own limit, so that grading still fits into a 6 h CI job
+    cap = float(os.environ.get("DJO2_TIME_CAP_SEC") or 0)
+    if cap > 0:
+      budget = min(budget, cap) if isinstance(budget, (int, float)) and budget > 0 else cap
     self.deadline = (
         time.monotonic() + budget
         if isinstance(budget, (int, float)) and budget > 0
