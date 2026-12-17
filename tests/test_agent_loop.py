@@ -45,7 +45,7 @@ os.environ.setdefault("MODEL_API_KEY", "test")
 
 
 def load(**env):
-  for k in ("DJO2_VERIFY", "DJO2_VERIFY_MIN_SEC", "DJO2_REVIEWS", "DJO2_DELIVERY"):
+  for k in ("DJO2_VERIFY", "DJO2_VERIFY_MIN_SEC", "DJO2_REVIEWS", "DJO2_DELIVERY", "DJO2_UNITS"):
     os.environ.pop(k, None)
   os.environ.update(env)
   import serve
@@ -67,6 +67,12 @@ class Session:
     r = subprocess.run(["bash", "-c", command], cwd=self.real, capture_output=True, text=True, timeout=timeout_sec,
                        env={**os.environ, "HOME": self.home})
     return {"exit_code": r.returncode, "output": r.stdout + r.stderr, "timed_out": False}
+
+  async def write_file(self, path, data, append=False):
+    if self.real is None:
+      raise load_error("no files in this test")
+    with open(path, "w") as f:
+      f.write(data)
 
 
 def load_error(text):
@@ -92,6 +98,34 @@ def drive(serve, left, script):
   agent.connect_mcp, agent.complete, agent.run_tool = connect_mcp, complete, run_tool
   out = asyncio.run(agent.run())
   return agent, out, seen, tools
+
+
+class UnitChecker(unittest.TestCase):
+  def setUp(self):
+    self.m = {}; exec(load().UNITS_SOURCE, self.m)  # the very text the container gets
+
+  def test_known_results(self):
+    Q = self.m["Q"]
+    for got, want in [((Q(30, "kN/m") * Q(6, "m")**2 / 8).to("kN*m"), 135), ((Q(100, "kN") / (Q(200, "mm") * Q(500, "mm"))).to("MPa"), 1),
+                      (Q(1, "ksi").to("MPa"), 6.894757), (Q(1, "kip*ft").to("kN*m"), 1.355818), (Q(150, "pcf").to("kN/m^3"), 23.5631),
+                      ((Q(400, "V") * Q(100, "A") * 3**0.5).to("kVA"), 69.28203), (Q(1, "gpm").to("L/s"), 0.0630902), (Q(1, "W/(m^2*K)").to("W m^-2 K^-1"), 1),
+                      ((Q(1.2, "kg/m³") * Q(2, "m/s")**2 / 2).to("Pa"), 2.4), (self.m["celsius"](20).to("K"), 293.15), (Q(3.5, "%").to("1"), 0.035),
+                      (Q(50, "mm²").to("cm^2"), 0.5), (Q(1, "ton_refrigeration").to("Btu/h"), 12000), ((Q(9, "m^2").sqrt()).to("ft"), 9.84252), (Q(60, "rpm").to("1/s"), 1)]:
+      self.assertAlmostEqual(got, want, delta=abs(want) * 2e-5)
+
+  def test_wrong_dimensions_and_units_raise(self):
+    Q, E = self.m["Q"], self.m["UnitError"]
+    for bad in [lambda: Q(1, "kN") + Q(1, "kN*m"), lambda: Q(1, "MPa").to("kN"), lambda: Q(1, "bar") < Q(1, "m"), lambda: Q(1, "m") + 1, lambda: Q(1, "kNm2x"),
+                lambda: Q(1, "degC"), lambda: Q(1, "N/(m"), lambda: Q(1, "m//s"), lambda: float(Q(1, "m")), lambda: Q(1, ""), lambda: Q(1, "m$")]:
+      self.assertRaises(E, bad)
+    self.assertTrue(Q(1, "bar") > Q(0.9, "atm")); self.assertEqual(Q(1, "mW").to("W"), 1e-3); self.assertEqual(Q(1, "MW").to("W"), 1e6)
+
+  def test_offered_only_where_it_runs(self):
+    s = load(DJO2_REVIEWS="0", DJO2_VERIFY="0", DJO2_DELIVERY="0")
+    agent, _, _, _ = drive(s, 3600, [reply(s, "done")])
+    self.assertNotIn("Unit checker:", agent.messages[0]["content"])
+    agent = s.Agent(Session(3600)); agent.session.real = agent.session.home = tempfile.mkdtemp()
+    self.assertTrue(asyncio.run(agent.install_units()))
 
 
 class AgentLoop(unittest.TestCase):

@@ -65,7 +65,7 @@ VERIFY_MIN_SEC = int(os.environ.get("DJO2_VERIFY_MIN_SEC", "600"))
 REVIEWS = int(os.environ.get("DJO2_REVIEWS", "2"))
 REVIEW_MIN_SEC = int(os.environ.get("DJO2_REVIEW_MIN_SEC", "1800"))
 REVIEW_MAX_SEC = int(os.environ.get("DJO2_REVIEW_MAX_SEC", "2400"))
-REVIEW_PROMPT = """You are the independent checking engineer (DJO² review). Another engineer produced the deliverables for the task below; you have not seen their work or reasoning. Check it as a licensed reviewer would, using your tools: read the task and every file it provides that matters, the requirements ledger at /tmp/djo2_ledger.md if it exists, and every deliverable. Check: each deliverable exists at the exact path, in the requested format, opens with a standard reader and passes any schema or validator; every hard constraint holds, re-computed independently with code; the numbers are right and consistent across files; nothing the task asks for is missing. Do NOT change any deliverable – only read and compute (scratch files go under /tmp). Finish with a numbered list of concrete defects, each with file, location and the correct value or fix, most severe first. If you find no defect that matters, answer exactly: NO DEFECTS.
+REVIEW_PROMPT = """You are the independent checking engineer (DJO² review). Another engineer produced the deliverables for the task below; you have not seen their work or reasoning. Check it as a licensed reviewer would, using your tools: read the task and every file it provides that matters, the requirements ledger at /tmp/djo2_ledger.md if it exists, and every deliverable. Check: each deliverable exists at the exact path, in the requested format, opens with a standard reader and passes any schema or validator; every hard constraint holds, re-computed independently with code; the numbers are right and consistent across files; units and dimensions are right in every key formula (mm and m, kN and N, bar and Pa, line and phase values, kW and kVA); every governing result still holds at the unfavourable extreme of its inputs and in a limiting case with a known answer; every value the task does not give is stated as an assumption; nothing the task asks for is missing. Do NOT change any deliverable – only read and compute (scratch files go under /tmp). Finish with a numbered list of concrete defects, each with file, location and the correct value or fix, most severe first. If you find no defect that matters, answer exactly: NO DEFECTS.
 
 The task:
 """
@@ -148,6 +148,7 @@ How to work (DJO² ledger-first method):
 - Grading logic you must respect: a deliverable that breaks any hard constraint loses most of its credit, however good the rest is. So first make every hard constraint hold with a clear, documented margin; only then optimise the objective as far as the constraints allow instead of stopping at a merely compliant design.
 - Work in small, verified steps. Compute numbers with code rather than by hand, keep units explicit in every calculation, and cross-check each key result with an independent method or a limiting case.
 - State assumptions explicitly in the deliverable when the task leaves something open, and choose the conservative option for safety-relevant values.
+- Keep an assumptions register in the ledger: every value the task does not give (material property, load case, limit, safety factor, operating condition), its unit, its source and what changes if it is wrong. The assumptions that matter go into the deliverable. If a tool fails or data is missing, say exactly what is missing and go on with a stated fallback; never invent a measurement, a source or a check that did not run.
 - When the task says how the result is checked (a time limit, a format, a test), check it that way yourself.
 - Write each deliverable exactly where, under the name and in the format the task asks for. Write it early, then \
 improve it.
@@ -180,6 +181,107 @@ to run it.
 {catalog}"""
 
 VERIFY_PROMPT = """Before this answer is accepted, run one verification pass (DJO² gate). Read /tmp/djo2_ledger.md and, for every line, check the actual files: does each deliverable exist at the exact path, in the requested format, open without errors and pass its schema or validator (run it)? Is every hard constraint met with margin, re-computed with code from the final values in the deliverable (not from memory)? Are units, totals and references consistent across all files? Fix anything that fails, using your tools. Then answer again with the final summary of the deliverables and key results."""
+
+# DJO² unit checker: written to /tmp/djo2_units.py in the task container (standard library only). It knows no task, only units.
+UNITS = os.environ.get("DJO2_UNITS", "1") != "0"
+UNITS_PATH = "/tmp/djo2_units.py"
+UNITS_SOURCE = r'''"""Quantities with dimension check. from djo2_units import Q
+q = Q(30, "kN/m") * Q(6, "m")**2 / 8;  q.to("kN*m") -> 135.0;  adding or comparing different dimensions raises UnitError.
+psf, pcf, plf, klf are forces per area, volume, length; mass density is lbm/ft^3. rpm is 1/s (turns): multiply by 2*pi for rad/s."""
+import math, re
+class UnitError(ValueError): pass
+# base: m kg s A K mol cd
+def _d(**k): return tuple(k.get(b, 0) for b in ("m", "kg", "s", "A", "K", "mol", "cd"))
+_N, _J, _W, _PA, _V = _d(kg=1, m=1, s=-2), _d(kg=1, m=2, s=-2), _d(kg=1, m=2, s=-3), _d(kg=1, m=-1, s=-2), _d(kg=1, m=2, s=-3, A=-1)
+_L, _A2, _V3, _T, _M = _d(m=1), _d(m=2), _d(m=3), _d(s=1), _d(kg=1)
+_LBF = 4.4482216152605
+U = {"1": (1, _d()), "rad": (1, _d()), "deg": (math.pi/180, _d()), "%": (0.01, _d()),
+ "m": (1, _L), "g": (1e-3, _M), "s": (1, _T), "A": (1, _d(A=1)), "K": (1, _d(K=1)), "mol": (1, _d(mol=1)), "cd": (1, _d(cd=1)), "lm": (1, _d(cd=1)), "lx": (1, _d(cd=1, m=-2)),
+ "N": (1, _N), "J": (1, _J), "W": (1, _W), "Pa": (1, _PA), "V": (1, _V), "VA": (1, _W), "var": (1, _W), "Hz": (1, _d(s=-1)), "C": (1, _d(A=1, s=1)),
+ "ohm": (1, _d(kg=1, m=2, s=-3, A=-2)), "S": (1, _d(kg=-1, m=-2, s=3, A=2)), "F": (1, _d(kg=-1, m=-2, s=4, A=2)), "H": (1, _d(kg=1, m=2, s=-2, A=-2)), "T": (1, _d(kg=1, s=-2, A=-1)),
+ "Wh": (3600, _J), "bar": (1e5, _PA), "L": (1e-3, _V3), "l": (1e-3, _V3), "t": (1e3, _M), "tonne": (1e3, _M), "ha": (1e4, _A2), "atm": (101325, _PA),
+ "min": (60, _T), "h": (3600, _T), "hr": (3600, _T), "day": (86400, _T), "rpm": (1/60, _d(s=-1)),
+ "in": (0.0254, _L), "ft": (0.3048, _L), "yd": (0.9144, _L), "mi": (1609.344, _L), "sf": (0.3048**2, _A2), "cf": (0.3048**3, _V3), "cy": (0.9144**3, _V3), "acre": (4046.8564224, _A2),
+ "lb": (0.45359237, _M), "lbm": (0.45359237, _M), "lbf": (_LBF, _N), "kip": (1e3*_LBF, _N), "ton_us": (907.18474, _M), "psi": (_LBF/0.0254**2, _PA), "ksi": (1e3*_LBF/0.0254**2, _PA),
+ "psf": (_LBF/0.3048**2, _PA), "ksf": (1e3*_LBF/0.3048**2, _PA), "pcf": (_LBF/0.3048**3, _d(kg=1, m=-2, s=-2)), "plf": (_LBF/0.3048, _d(kg=1, s=-2)), "klf": (1e3*_LBF/0.3048, _d(kg=1, s=-2)),
+ "gal": (3.785411784e-3, _V3), "gpm": (3.785411784e-3/60, _d(m=3, s=-1)), "cfm": (0.3048**3/60, _d(m=3, s=-1)), "cfs": (0.3048**3, _d(m=3, s=-1)), "hp": (745.69987158227, _W),
+ "Btu": (1055.05585262, _J), "ton_refrigeration": (3516.8528420667, _W), "R": (5/9, _d(K=1)), "inH2O": (249.08891, _PA), "inHg": (3386.389, _PA)}
+P = {"G": 1e9, "M": 1e6, "k": 1e3, "h": 1e2, "c": 1e-2, "d": 1e-1, "m": 1e-3, "u": 1e-6, "µ": 1e-6, "n": 1e-9}
+PREFIXED = {"m", "g", "s", "A", "K", "mol", "N", "J", "W", "Pa", "V", "VA", "var", "Hz", "C", "ohm", "S", "F", "H", "T", "Wh", "bar", "L", "l", "lm", "cd"}
+def unit(text):
+  """Factor to SI and dimension of e.g. "kN*m", "N/mm^2", "W/(m^2*K)", "kg m^-3"."""
+  t = text.strip().replace("·", "*").replace("²", "^2").replace("³", "^3").replace("**", "^").replace("Ω", "ohm")
+  if t in ("degC", "°C", "degF", "°F"): raise UnitError("absolute temperature: use celsius(x) or fahrenheit(x); for differences use K or R")
+  toks = re.findall(r"[A-Za-zµ%_][A-Za-z0-9µ_]*|\^\s*[-+]?\d+(?:\.\d+)?|[*/()]|1", t)
+  if re.sub(r"\s+", "", t) != re.sub(r"\s+", "", "".join(toks)): raise UnitError("cannot read unit %r" % text)
+  pos = 0
+  def atom():
+    nonlocal pos
+    if pos >= len(toks): raise UnitError("incomplete unit %r" % text)
+    k = toks[pos]; pos += 1
+    if k == "(":
+      r = expr()
+      if pos >= len(toks) or toks[pos] != ")": raise UnitError("missing ) in %r" % text)
+      pos += 1
+    elif k in U: r = U[k]
+    elif k[0] in P and k[1:] in PREFIXED: r = (P[k[0]]*U[k[1:]][0], U[k[1:]][1])
+    else: raise UnitError("unknown unit %r" % k)
+    if pos < len(toks) and toks[pos][0] == "^":
+      e = float(toks[pos][1:]); pos += 1; r = (r[0]**e, tuple(x*e for x in r[1]))
+    return r
+  def expr():
+    nonlocal pos
+    f, d = atom()
+    while pos < len(toks) and toks[pos] != ")":
+      sign = 1
+      if toks[pos] in "*/": sign = 1 if toks[pos] == "*" else -1; pos += 1
+      g, e = atom(); f *= g**sign; d = tuple(a + sign*b for a, b in zip(d, e))
+    return f, d
+  r = expr()
+  if pos != len(toks): raise UnitError("cannot read unit %r" % text)
+  return r
+class Q:
+  def __init__(self, value, u="1", _si=None):
+    self.si, self.dim = _si if _si else (value*unit(u)[0], unit(u)[1])
+  @staticmethod
+  def _of(x): return x if isinstance(x, Q) else Q(x)
+  def _new(self, si, dim): return Q(0, _si=(si, tuple(round(d, 9) for d in dim)))
+  def _same(self, o):
+    o = Q._of(o)
+    if any(abs(a - b) > 1e-9 for a, b in zip(self.dim, o.dim)): raise UnitError("dimensions differ: %r and %r" % (self, o))
+    return o
+  def to(self, u):
+    f, d = unit(u); self._same(self._new(f, d)); return self.si/f
+  def __add__(self, o): return self._new(self.si + self._same(o).si, self.dim)
+  __radd__ = __add__
+  def __neg__(self): return self._new(-self.si, self.dim)
+  def __abs__(self): return self._new(abs(self.si), self.dim)
+  def __sub__(self, o): return self + (-self._same(o))
+  def __rsub__(self, o): return (-self) + o
+  def __mul__(self, o): o = Q._of(o); return self._new(self.si*o.si, [a + b for a, b in zip(self.dim, o.dim)])
+  __rmul__ = __mul__
+  def __truediv__(self, o): o = Q._of(o); return self._new(self.si/o.si, [a - b for a, b in zip(self.dim, o.dim)])
+  def __rtruediv__(self, o): return Q._of(o)/self
+  def __pow__(self, n): return self._new(self.si**n, [a*n for a in self.dim])
+  def sqrt(self): return self**0.5
+  def __float__(self): return self.to("1")
+  def __eq__(self, o): return self.si == self._same(o).si
+  def __lt__(self, o): return self.si < self._same(o).si
+  def __le__(self, o): return self.si <= self._same(o).si
+  def __gt__(self, o): return self.si > self._same(o).si
+  def __ge__(self, o): return self.si >= self._same(o).si
+  __hash__ = None
+  def __repr__(self): return "%.6g [%s]" % (self.si, " ".join("%s^%g" % p for p in zip(("m","kg","s","A","K","mol","cd"), self.dim) if p[1]) or "-")
+def celsius(x): return Q(x + 273.15, "K")
+def fahrenheit(x): return Q((x + 459.67)*5/9, "K")
+'''
+UNITS_HINT = """
+
+Unit checker: /tmp/djo2_units.py is ready for your scripts (sys.path.insert(0, "/tmp"); from djo2_units import Q). \
+Q(30, "kN/m") * Q(6, "m")**2 / 8 gives a quantity, .to("kN*m") its number in that unit; adding, comparing or converting \
+different dimensions raises an error. It knows SI and US customary units. Use it for every formula whose result goes into a deliverable or \
+decides a hard constraint. If it raises, the formula or an input unit is wrong: find the mistake, do not strip the units. Empirical \
+code formulas that are only valid in fixed units: convert the inputs with .to(...), compute with plain numbers, attach the unit again."""
 
 # DJO² delivery gate: the harness itself looks at what the agent left behind, instead of trusting its summary.
 DELIVERY = os.environ.get("DJO2_DELIVERY", "1") != "0"
@@ -922,6 +1024,8 @@ class Agent:
         },
         {"role": "user", "content": self.session.instruction},
     ]
+    if UNITS and await self.install_units():
+      self.messages[0]["content"] += UNITS_HINT
     if DELIVERY:
       await self.mark_start()
       if left is not None:
@@ -1028,6 +1132,16 @@ class Agent:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]" + await self.delivery_warning(left)
       if self.prompt_tokens > self.compact_at():
         await self.compact()
+
+  async def install_units(self) -> bool:
+    """Puts the unit checker into the container and proves that it runs there. Without python3 the task goes on without it."""
+    try:
+      await self.session.write_file(UNITS_PATH, UNITS_SOURCE)
+      r = await self.session.exec(f"python3 -c 'import sys; sys.path.insert(0, \"/tmp\"); from djo2_units import Q; print(Q(1, \"kN/m\") * Q(2, \"m\") == Q(2, \"kN\"))'", 30)
+      return r.get("exit_code") == 0 and "True" in str(r.get("output"))
+    except (taskbridge.TaskError, KeyError, TypeError, ValueError) as exc:
+      await self.session.log(f"DJO² unit checker off: {str(exc)[:200]}")
+      return False
 
   async def mark_start(self) -> None:
     """Creates the time stamp that tells files the agent wrote from files the task came with."""
