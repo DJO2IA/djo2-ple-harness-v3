@@ -31,7 +31,7 @@ jobs:
       - name: Measure
         run: |
           B=$(find "$PWD/llama" -name llama-bench -type f | head -1); export LD_LIBRARY_PATH=$(dirname "$B")
-          F=$(find w -name '*.gguf' | sort | head -1)
+          F=$(find w -name 'gpt-oss*.gguf' | sort | head -1); echo "model file $F"
           sudo dd if="$F" of=/dev/null bs=16M count=400 iflag=direct 2>&1 | tail -1
           timeout 50m "$B" -m "$F" -t 4 -p 256 -n 32 -r 1 -o md || echo "stopped: $?"
           free -g
