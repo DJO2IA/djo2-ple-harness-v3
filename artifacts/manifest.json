@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-10T20:48:21Z",
+  "created": "2026-12-18T05:14:06Z",
   "harness": {
     "name": "djo2-ple-harness",
     "model_api": "google-cloud/gpt-oss-120b",
@@ -28,20 +28,6 @@
     "dirty": false
   },
   "tasks": {
-    "data-hall-mep-routing-offset": {
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "run": "run",
-      "trial": "data-hall-mep-routing-offset__KhCDXjm",
-      "ended": "harness: NonZeroAgentExitCodeError",
-      "reward": 0.0,
-      "tree": "14660019751a50bc153724419033022ee0397e2146a476241d773933fb3de4b7",
-      "files": {
-        "app/files/dc_model__hall_seed005_d100__mep_routing/output/solution.py": "51c1de97f8ef67c3716f4407427ec6701023af9f"
-      },
-      "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
-      "deleted": [],
-      "skipped": []
-    },
     "data-center-site-model": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "run",
@@ -67,6 +53,20 @@
         "app/files/dc_model__hall_seed000_d000__mep_routing/output/solution.py": "19820b2a02e65c38f108f75dab3a306599abe5a0"
       },
       "final_message": "98ccbbb2c22c93a8fde67adaa7458accd6bd741b",
+      "deleted": [],
+      "skipped": []
+    },
+    "data-hall-mep-routing-offset": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "data-hall-mep-routing-offset__KhCDXjm",
+      "ended": "harness: NonZeroAgentExitCodeError",
+      "reward": 0.0,
+      "tree": "14660019751a50bc153724419033022ee0397e2146a476241d773933fb3de4b7",
+      "files": {
+        "app/files/dc_model__hall_seed005_d100__mep_routing/output/solution.py": "51c1de97f8ef67c3716f4407427ec6701023af9f"
+      },
+      "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
       "deleted": [],
       "skipped": []
     },
