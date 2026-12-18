@@ -11,7 +11,12 @@ UP = urllib.parse.urlsplit(sys.argv[2])  # e.g. https://oai.endpoints.kepler.ai.
 # included, therefore takes the next slot of one shared schedule.
 GAP = float(os.environ.get("SHIM_MIN_GAP_SEC", "32"))
 MAX_WAIT = float(os.environ.get("SHIM_MAX_WAIT_SEC", "600"))
+# Without a single answer for this long, /tmp/shim.dead is written and the CI job stops the run (invalid, not a zero)
+# instead of holding a runner for 6 h (run 50110754596: 369 refusals in a row).
+DEAD_AFTER = float(os.environ.get("SHIM_DEAD_AFTER_SEC", "5400"))
+DEAD_FILE = os.environ.get("SHIM_DEAD_FILE", "/tmp/shim.dead")
 _lock, _next, _stats = threading.Lock(), 0.0, {"ok": 0, "busy": 0}
+_streak = {"n": 0, "since": 0.0}  # refusals in a row and the time of the first one
 
 
 def take_slot(deadline):
@@ -34,9 +39,34 @@ def push_back(sec):
 
 
 def count(kind):
+  """Counts one upstream call; returns the number of refusals in a row."""
   with _lock:
     _stats[kind] += 1
+    if kind == "ok":
+      _streak["n"] = 0
+    else:
+      if not _streak["n"]:
+        _streak["since"] = time.time()
+      _streak["n"] += 1
+      if time.time() - _streak["since"] > DEAD_AFTER and not os.path.exists(DEAD_FILE):
+        with open(DEAD_FILE, "w") as f:
+          f.write(f"no answer for {DEAD_AFTER:.0f} s, {_streak['n']} refusals in a row\n")
     sys.stderr.write(f"upstream calls: {_stats['ok']} answered, {_stats['busy']} refused or failed\n"); sys.stderr.flush()
+    return _streak["n"]
+
+
+def describe(r, body):
+  """Why a call was refused: status, request size, limit headers and the start of the error text. No request content."""
+  size = f"request {len(body or b'')} bytes"
+  if r is None:
+    return f"refused: connection failed, {size}"
+  limits = {k.lower(): v for k, v in r.getheaders() if "ratelimit" in k.lower().replace("-", "") or k.lower() == "retry-after"}
+  return f"refused: HTTP {r.status}, {size}, {limits}, {r.peek(200)[:200]!r}"
+
+
+def pause(streak):
+  """Seconds without calls after the n-th refusal in a row: 60, 60, 60, 120, 240, 480, then 600."""
+  return min(600.0, 60.0 * 2 ** max(0, streak - 3))
 
 
 class H(BaseHTTPRequestHandler):
@@ -63,14 +93,15 @@ class H(BaseHTTPRequestHandler):
       if r is not None and r.status not in (429, 500, 502, 503, 504):
         count("ok")
         break
-      count("busy")
+      sys.stderr.write(describe(r, body) + "\n")
+      streak = count("busy")
       ra = 0.0
       if r is not None:
         try:
           ra = float(r.getheader("retry-after") or 0)
         except ValueError:
           pass
-      push_back((ra if 0 < ra <= 120 else 60) + random.uniform(0, 3))
+      push_back(max(ra if 0 < ra <= 3600 else 0, pause(streak)) + random.uniform(0, 3))
     if r is None:
       self.send_error(503); return
     self.send_response(r.status)
