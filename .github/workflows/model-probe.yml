@@ -1,54 +1,35 @@
 # Copyright 2026 Ta-Yoshua Lubuimi (DJO² IA). Licensed under the Apache License, Version 2.0.
-# Which competition models answer for free through the Gemini API key (free tier, no billing)?
-# Tests a tool call through the OpenAI-compatible endpoint, as the harness uses it. Prints no secrets.
+# Why does the free anonymous gpt-oss-120b upstream refuse the agent's calls? One runner, one call per 40 s (documented: 2 per
+# minute), seven calls: is it the prompt size, the requested output length, or the runner? Synthetic text only, no keys.
 name: model-probe
 on:
   workflow_dispatch:
-    inputs:
-      models: { description: "comma-separated model ids", default: "gemini-4-carbon,gemini-4-neon,gemini-3.8-flash,gemini-3.1-pro-preview" }
 permissions: { contents: read }
+concurrency: { group: dev-artifacts, cancel-in-progress: false }  # never beside an evaluation run
 jobs:
   probe:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - name: Probe models
-        env: { GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}", MODELS: "${{ inputs.models }}" }
+      - name: Size ladder
         run: |
           python3 - <<'PY'
-          import json, os, time, urllib.request, urllib.error
-          K = os.environ["GEMINI_API_KEY"]; B = "https://generativelanguage.googleapis.com/v1beta"
-          def get(u):
-              return json.load(urllib.request.urlopen(urllib.request.Request(u, headers={"x-goog-api-key": K}), timeout=30))
-          names = []
-          tok = ""
-          while True:
-              d = get(f"{B}/models?pageSize=1000" + (f"&pageToken={tok}" if tok else ""))
-              names += [m["name"].split("/",1)[1] for m in d.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", [])]
-              tok = d.get("nextPageToken")
-              if not tok: break
-          print("AVAILABLE:", ", ".join(sorted(names)))
-          want = [m.strip() for m in os.environ.get("MODELS", "gemini-4-carbon,gemini-4-neon,gemini-3.8-flash,gemini-3.1-pro-preview").split(",") if m.strip()]
-          tool = [{"type":"function","function":{"name":"write_file","description":"Write a file","parameters":{"type":"object",
-                   "properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}}]
-          for m in want:
-              body = {"model": m, "messages":[{"role":"user","content":"Create /app/hello.txt containing HELLO using the tool."}], "tools": tool}
-              r = urllib.request.Request(f"{B}/openai/chat/completions", json.dumps(body).encode(),
-                                         {"content-type":"application/json","authorization":"Bearer "+K})
+          import json, time, urllib.error, urllib.request
+          URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions"
+          # (label, filler words, max_tokens)
+          for label, words, out in [("small", 0, 256), ("small, long output allowed", 0, 32000), ("4k prompt", 4000, 256), ("small again", 0, 256),
+                                    ("16k prompt", 16000, 256), ("60k prompt", 60000, 256), ("small at the end", 0, 256)]:
+              body = json.dumps({"model": "gpt-oss-120b", "max_tokens": out,
+                                 "messages": [{"role": "user", "content": "beam " * words + "Reply with OK"}]}).encode()
               t = time.time()
               try:
-                  out = json.load(urllib.request.urlopen(r, timeout=120))
-                  msg = out["choices"][0]["message"]
-                  calls = [c["function"]["name"] for c in msg.get("tool_calls") or []]
-                  print(f"OK   {m:24s} {time.time()-t:5.1f}s tool_calls={calls} model={out.get('model')}")
+                  with urllib.request.urlopen(urllib.request.Request(URL, body, {"content-type": "application/json"}), timeout=300) as r:
+                      code, hdr, text = r.status, r.headers, json.dumps(json.load(r).get("usage"))
               except urllib.error.HTTPError as e:
-                  raw = e.read().decode()
-                  try:
-                      err = json.loads(raw); err = err[0] if isinstance(err, list) else err
-                      det = [v for d in err["error"].get("details", []) for v in d.get("violations", [])]
-                      info = "; ".join(f"{v.get('quotaId')}={v.get('quotaValue')}" for v in det) or err["error"].get("message","")[:120]
-                  except Exception:
-                      info = raw[:160]
-                  print(f"FAIL {m:24s} HTTP {e.code}: {info}")
-              except Exception as e:
-                  print(f"FAIL {m:24s} {type(e).__name__}: {str(e)[:160]}")
+                  code, hdr, text = e.code, e.headers, e.read(300).decode("utf-8", "replace")
+              except OSError as e:
+                  code, hdr, text = type(e).__name__, {}, str(e)[:200]
+              limits = {k: v for k, v in hdr.items() if "ratelimit" in k.lower().replace("-", "") or k.lower() == "retry-after"}
+              print(f"{label}: {len(body)} bytes, max_tokens {out} -> {code} in {time.time() - t:.0f} s, {limits}, {text[:200]}", flush=True)
+              time.sleep(40)
           PY
