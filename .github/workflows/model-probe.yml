@@ -25,7 +25,8 @@ jobs:
             gh release download "$t" -R ggml-org/llama.cpp -p '*bin-ubuntu-x64.tar.gz' -O l.tgz && { echo "llama.cpp $t"; break; }; done
           tar xzf l.tgz -C llama
           python3 -m venv v && v/bin/pip -q install huggingface_hub
-          time v/bin/hf download "ggml-org/$M-GGUF" --include '*mxfp4*.gguf' --local-dir w > /dev/null
+          curl -fsS "https://huggingface.co/api/models/ggml-org/$M-GGUF" | jq -r '.siblings[].rfilename'
+          time v/bin/hf download "ggml-org/$M-GGUF" --include '*.gguf' --local-dir w > /dev/null
           find w -name '*.gguf' -exec ls -la {} +; df -h /
       - name: Measure
         run: |
