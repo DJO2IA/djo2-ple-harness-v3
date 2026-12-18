@@ -1,35 +1,36 @@
 # Copyright 2026 Ta-Yoshua Lubuimi (DJO² IA). Licensed under the Apache License, Version 2.0.
-# Why does the free anonymous gpt-oss-120b upstream refuse the agent's calls? One runner, one call per 40 s (documented: 2 per
-# minute), seven calls: is it the prompt size, the requested output length, or the runner? Synthetic text only, no keys.
+# Can a free GitHub runner (4 CPU, 16 GB RAM) serve the open weights itself, without any provider? Measures llama.cpp speed only:
+# no task, no provider API, no keys. gpt-oss-120b does not fit in memory and is paged from disk; gpt-oss-20b is the reference value.
 name: model-probe
 on:
   workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: dev-artifacts, cancel-in-progress: false }  # never beside an evaluation run
+concurrency: { group: local-model-probe, cancel-in-progress: false }
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 110
+    strategy: { fail-fast: false, max-parallel: 2, matrix: { model: [gpt-oss-20b, gpt-oss-120b] } }
     steps:
-      - name: Size ladder
+      - name: Free disk space
         run: |
-          python3 - <<'PY'
-          import json, time, urllib.error, urllib.request
-          URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions"
-          # (label, filler words, max_tokens)
-          for label, words, out in [("small", 0, 256), ("small, long output allowed", 0, 32000), ("4k prompt", 4000, 256), ("small again", 0, 256),
-                                    ("16k prompt", 16000, 256), ("60k prompt", 60000, 256), ("small at the end", 0, 256)]:
-              body = json.dumps({"model": "gpt-oss-120b", "max_tokens": out,
-                                 "messages": [{"role": "user", "content": "beam " * words + "Reply with OK"}]}).encode()
-              t = time.time()
-              try:
-                  with urllib.request.urlopen(urllib.request.Request(URL, body, {"content-type": "application/json"}), timeout=300) as r:
-                      code, hdr, text = r.status, r.headers, json.dumps(json.load(r).get("usage"))
-              except urllib.error.HTTPError as e:
-                  code, hdr, text = e.code, e.headers, e.read(300).decode("utf-8", "replace")
-              except OSError as e:
-                  code, hdr, text = type(e).__name__, {}, str(e)[:200]
-              limits = {k: v for k, v in hdr.items() if "ratelimit" in k.lower().replace("-", "") or k.lower() == "retry-after"}
-              print(f"{label}: {len(body)} bytes, max_tokens {out} -> {code} in {time.time() - t:.0f} s, {limits}, {text[:200]}", flush=True)
-              time.sleep(40)
-          PY
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift
+          sudo docker image prune -af >/dev/null; nproc; free -g; df -h / /mnt
+      - name: llama.cpp release and weights
+        env: { GH_TOKEN: "${{ github.token }}", M: "${{ matrix.model }}" }
+        run: |
+          mkdir -p llama w
+          gh release list -R ggml-org/llama.cpp --limit 15 --json tagName --jq '.[].tagName' > tags
+          for t in $(cat tags); do
+            gh release download "$t" -R ggml-org/llama.cpp -p '*bin-ubuntu-x64.tar.gz' -O l.tgz && { echo "llama.cpp $t"; break; }; done
+          tar xzf l.tgz -C llama
+          python3 -m venv v && v/bin/pip -q install huggingface_hub
+          time v/bin/hf download "ggml-org/$M-GGUF" --include '*mxfp4*.gguf' --local-dir w > /dev/null
+          find w -name '*.gguf' -exec ls -la {} +; df -h /
+      - name: Measure
+        run: |
+          B=$(find "$PWD/llama" -name llama-bench -type f | head -1); export LD_LIBRARY_PATH=$(dirname "$B")
+          F=$(find w -name '*.gguf' | sort | head -1)
+          sudo dd if="$F" of=/dev/null bs=16M count=400 iflag=direct 2>&1 | tail -1
+          timeout 50m "$B" -m "$F" -t 4 -p 256 -n 32 -r 1 -o md || echo "stopped: $?"
+          free -g
