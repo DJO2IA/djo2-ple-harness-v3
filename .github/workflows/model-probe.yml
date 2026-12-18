@@ -10,7 +10,7 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 110
-    strategy: { fail-fast: false, max-parallel: 2, matrix: { model: [gpt-oss-20b, gpt-oss-120b] } }
+    strategy: { fail-fast: false, max-parallel: 2, matrix: { model: [gpt-oss-120b] } }
     steps:
       - name: Free disk space
         run: |
@@ -33,5 +33,12 @@ jobs:
           B=$(find "$PWD/llama" -name llama-bench -type f | head -1); export LD_LIBRARY_PATH=$(dirname "$B")
           F=$(find w -name 'gpt-oss*.gguf' | sort | head -1); echo "model file $F"
           sudo dd if="$F" of=/dev/null bs=16M count=400 iflag=direct 2>&1 | tail -1
-          timeout 50m "$B" -m "$F" -t 4 -p 256 -n 32 -r 1 -o md || echo "stopped: $?"
+          # llama-bench repacks the weights into RAM and fails; the server can keep them memory-mapped (--no-repack).
+          D=$(dirname "$B"); "$D/llama-server" --help | grep -A1 -i repack || true
+          "$D/llama-server" -m "$F" -t 4 -c 4096 -np 1 -ub 256 -b 256 --no-repack --no-warmup --port 8099 > server.log 2>&1 & P=$!
+          for i in $(seq 120); do curl -fsS localhost:8099/health >/dev/null 2>&1 && break; kill -0 $P || break; sleep 5; done
+          python3 -c "import json; print(json.dumps({'prompt': 'A steel beam carries a uniform load. ' * 32, 'n_predict': 32, 'ignore_eos': True, 'cache_prompt': False}))" > req.json
+          curl -sS -m 3600 localhost:8099/completion -d @req.json -o out.json || echo "request stopped: $?"
+          jq .timings out.json || true
+          tail -25 server.log; kill $P || true
           free -g
