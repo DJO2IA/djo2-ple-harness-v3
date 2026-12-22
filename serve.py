@@ -209,6 +209,20 @@ PY
 """
 
 
+# DJO²: text-only models cannot read drawings. When the container has tesseract, the harness reads the input images once,
+# before the model starts, into /tmp/djo2_drawings.txt (outside the work directory, not a deliverable) and tells the model.
+# Run 51142430460: told only how to do it, gpt-oss-20b answered that the task "can only be derived from the seven PNG drawing sheets".
+OCR_SCRIPT = r"""
+command -v tesseract >/dev/null 2>&1 || exit 0
+out=/tmp/djo2_drawings.txt; : > "$out"; n=0
+find . -xdev \( -name .git -o -name output -o -name node_modules \) -prune -o -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.tif' -o -iname '*.tiff' \) -print 2>/dev/null | sort | head -16 | while read -r f; do
+  printf '===== %s =====\n' "$f" >> "$out"
+  timeout 25 tesseract "$f" - --psm 11 2>/dev/null | tr -s ' \n' | head -c 6000 >> "$out"; printf '\n' >> "$out"
+done
+printf 'images=%s chars=%s\n' "$(grep -c '^===== ' "$out")" "$(wc -c < "$out")"
+"""
+
+
 SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Write notes that let you \
 continue without them: what the task requires, what you found in the files, every file you created or changed (with \
 its path and state), the numbers and decisions so far, and what remains to do. Be specific."""
@@ -906,6 +920,9 @@ class Agent:
     inventory = await self.inventory()
     if inventory:
       self.messages[-1]["content"] += "\n\nContainer tools (measured at start): " + inventory
+    drawings = await self.read_drawings()
+    if drawings:
+      self.messages[-1]["content"] += drawings
     # head: the text of an answer cut off at the output limit
     nudges, head = 0, ""
     while True:
@@ -1068,6 +1085,21 @@ class Agent:
     except Exception:
       return ""
     return " ".join((r.get("output") or "").split())[:800] if r.get("exit_code") == 0 else ""
+
+  async def read_drawings(self) -> str:
+    """OCR of the input images into /tmp/djo2_drawings.txt; a note for the task message, or '' if nothing was read."""
+    try:
+      r = await self.session.exec(OCR_SCRIPT, 420)
+    except Exception:
+      return ""
+    m = re.search(r"images=(\d+) chars=(\d+)", r.get("output") or "")
+    if r.get("exit_code") != 0 or not m or m.group(1) == "0":
+      return ""
+    await self.session.log(f"DJO² drawings: OCR of {m.group(1)} image(s), {m.group(2)} characters")
+    return (f"\n\nThe harness read the text on {m.group(1)} input image(s) with OCR into /tmp/djo2_drawings.txt "
+            f"({m.group(2)} characters; titles, dimensions, tags, notes, legends). Read it before deciding what is possible. "
+            "OCR misses geometry and may misread characters: combine it with image analysis where positions matter, "
+            "record every value you take from it and every assumption in the ledger, and never stop because the inputs are drawings.")
 
   async def nothing_written(self) -> str | None:
     """'' or a short note if no file in the work directory is newer than the start stamp; None if files were written

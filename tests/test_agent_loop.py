@@ -152,6 +152,7 @@ class AgentLoop(unittest.TestCase):
       calls.append(cmd)
       if cmd.startswith("touch"): return {"exit_code": 0, "output": ""}
       if "find_spec" in cmd: return {"exit_code": 0, "output": "python3 tesseract \nnumpy PIL ifcopenshell\n"}
+      if "djo2_drawings" in cmd: return {"exit_code": 0, "output": "images=7 chars=5120\n"}
       if "find ." in cmd: return {"exit_code": 0, "output": written.pop(0) if written else ""}
       if "grep" in cmd: return {"exit_code": 0, "output": stub}
       return {"exit_code": 0, "output": ""}
@@ -185,6 +186,14 @@ class AgentLoop(unittest.TestCase):
     task = [m["content"] for m in agent.messages if m["role"] == "user"][0]
     self.assertIn("Container tools (measured at start): python3 tesseract numpy PIL ifcopenshell", task)
     self.assertIn("You cannot see images", s.SYSTEM)
+
+  def test_drawings_are_read_once_and_announced(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    agent, out, calls = self._gate(s, [reply(s, "done")], ["./x.md"])
+    task = [m["content"] for m in agent.messages if m["role"] == "user"][0]
+    self.assertIn("read the text on 7 input image(s) with OCR into /tmp/djo2_drawings.txt", task)
+    self.assertEqual(sum("djo2_drawings" in c for c in calls), 1)
+    self.assertIn("command -v tesseract", s.OCR_SCRIPT)
 
   def test_delivery_gate_never_blocks_on_its_own_failure(self):
     s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
