@@ -223,6 +223,11 @@ printf 'images=%s chars=%s\n' "$(grep -c '^===== ' "$out")" "$(wc -c < "$out")"
 """
 
 
+# DJO² keep-working: commands that run a deliverable script from the work directory (python3 output/solution.py ...).
+KEEP_RUN = re.compile(r"^(?:cd [^;&|]+ && )?python3? (?:\./)?[\w./-]+\.py(?: [^;&|<>`$]*)?$")
+KEEP_DIR = "/tmp/djo2_last_good"
+
+
 SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Write notes that let you \
 continue without them: what the task requires, what you found in the files, every file you created or changed (with \
 its path and state), the numbers and decisions so far, and what remains to do. Be specific."""
@@ -880,6 +885,7 @@ class Agent:
     self.verified = os.environ.get("DJO2_VERIFY", "1") == "0"  # one ledger verification pass per task
     self.reviews = 0  # independent review rounds done
     self.delivery_nudges = 0  # answers sent back because nothing was written
+    self.good_run: str | None = None  # last command that ran a deliverable script in the work directory with exit 0
     self.context_window: int | None = None  # learned from a context-full error
     self.max_output = self.output_ceiling  # the limit the last call asked for
     # max_tokens once an endpoint refuses this one
@@ -891,6 +897,15 @@ class Agent:
     self.finish_margin = FINISH_MARGIN_SEC
 
   async def run(self) -> str:
+    """Runs the loop, then makes sure a deliverable script that once ran is not left broken (DJO² keep-working)."""
+    text = await self._run()
+    try:
+      await self.keep_working_version()
+    except Exception as exc:  # never lose the answer over this check
+      await self.session.log(f"DJO² keep-working check skipped: {str(exc)[:120]}")
+    return text
+
+  async def _run(self) -> str:
     """Runs the agent tool-calling loop until the task is complete.
 
     Returns:
@@ -1077,6 +1092,32 @@ class Agent:
       await self.session.exec(f"touch {DELIVERY_MARK}", 30)
     except Exception as exc:  # the gate then stays silent; the run goes on
       await self.session.log(f"DJO² delivery gate off: {str(exc)[:120]}")
+
+  async def note_good_run(self, command: str, result: dict[str, Any]) -> None:
+    """After a script in the work directory ran with exit 0, keeps a copy of everything written since the start.
+    gpt-oss-20b (run 51131791552) produced a valid IFC once and then broke solution.py by editing it until the end."""
+    if result.get("exit_code") != 0 or result.get("timed_out") or not KEEP_RUN.match(command.strip()):
+      return
+    r = await self.session.exec(
+        f"[ -e {DELIVERY_MARK} ] || exit 3; rm -rf {KEEP_DIR}.new && mkdir -p {KEEP_DIR}.new && "
+        f"find . -xdev \\( -name .git -o -name __pycache__ -o -name .venv \\) -prune -o -type f -newer {DELIVERY_MARK} -size -50M -print0 "
+        f"| head -z -n 200 | xargs -0 -r cp --parents -p -t {KEEP_DIR}.new && rm -rf {KEEP_DIR} && mv {KEEP_DIR}.new {KEEP_DIR}", 60)
+    if r.get("exit_code") == 0:
+      self.good_run = command.strip()
+
+  async def keep_working_version(self) -> None:
+    """At the end: if the last script that once worked fails now, put back the files from its last good run."""
+    left = self.session.time_left()
+    if not self.good_run or (left is not None and left < 150):
+      return
+    now = await self.session.exec(self.good_run, 120)
+    if now.get("exit_code") == 0:
+      return
+    back = await self.session.exec(f"[ -d {KEEP_DIR} ] && cp -a {KEEP_DIR}/. . && echo restored", 60)
+    if "restored" in (back.get("output") or ""):
+      await self.session.log(f"DJO² keep-working: final version failed (exit {now.get('exit_code')}); restored the last working files of: {self.good_run[:120]}")
+      again = await self.session.exec(self.good_run, 120)
+      await self.session.log(f"DJO² keep-working: re-run after restore exit {again.get('exit_code')}")
 
   async def inventory(self) -> str:
     """Programs and python packages present in the task container ('' if the check fails)."""
@@ -1790,6 +1831,7 @@ class Agent:
     result = await self.session.exec(
         command, taskbridge.positive_int(timeout_sec, 120, cap)
     )
+    await self.note_good_run(command, result)
     note = " (timed out)" if result.get("timed_out") else ""
     return (
         "exit code"

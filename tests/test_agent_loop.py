@@ -195,6 +195,37 @@ class AgentLoop(unittest.TestCase):
     self.assertEqual(sum("djo2_drawings" in c for c in calls), 1)
     self.assertIn("command -v tesseract", s.OCR_SCRIPT)
 
+  def test_keep_working_restores_a_script_that_broke_after_working(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    agent = s.Agent(Session(3600)); calls = []; runs = iter([0, 1, 1, 0])  # works, later fails, still fails at the end, works after restore
+    async def ex(cmd, t=120):
+      calls.append(cmd)
+      if cmd.startswith("python3 output/solution.py"): return {"exit_code": next(runs), "output": ""}
+      if "cp -a /tmp/djo2_last_good" in cmd: return {"exit_code": 0, "output": "restored\n"}
+      return {"exit_code": 0, "output": "./x\n" if "find . -xdev" in cmd and "-print " in cmd else ""}
+    agent.session.exec = ex; agent.session.limits = {}
+    async def go():
+      r = await agent.bash("python3 output/solution.py", 60)
+      self.assertEqual(agent.good_run, "python3 output/solution.py")
+      await agent.bash("python3 output/solution.py", 60)   # second run of the loop: exit 1, no new snapshot
+      await agent.keep_working_version()
+    asyncio.run(go())
+    self.assertTrue(any("cp -a /tmp/djo2_last_good/. ." in c for c in calls))
+    self.assertEqual(sum("cp --parents" in c for c in calls), 1, "only the good run was snapshotted")
+
+  def test_keep_working_ignores_other_commands_and_leaves_working_files(self):
+    s = load()
+    self.assertTrue(s.KEEP_RUN.match("python3 output/solution.py output/model.ifc"))
+    self.assertTrue(s.KEEP_RUN.match("cd /app/files/x && python3 make_report.py"))
+    for c in ["ls -R .", "python3 - <<'PY'", "pip install x", "python3 a.py; rm -rf /", "python3 a.py | tee x"]:
+      self.assertFalse(s.KEEP_RUN.match(c), c)
+    agent = s.Agent(Session(3600)); calls = []
+    async def ex(cmd, t=120):
+      calls.append(cmd); return {"exit_code": 0, "output": ""}
+    agent.session.exec = ex; agent.good_run = "python3 output/solution.py"
+    asyncio.run(agent.keep_working_version())
+    self.assertFalse(any("cp -a" in c for c in calls), "nothing restored while the final version works")
+
   def test_delivery_gate_never_blocks_on_its_own_failure(self):
     s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
     _, out, _, _ = drive(s, 3600, [reply(s, "done")])   # Session without exec: gate off
