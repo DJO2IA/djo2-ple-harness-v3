@@ -145,6 +145,44 @@ class AgentLoop(unittest.TestCase):
     self.assertIn("/tmp/djo2_ledger.md", s.VERIFY_PROMPT)
     s.SYSTEM.format(workdir="/app", mcp="none", minutes=60)  # placeholders intact
 
+  def _gate(self, s, script, written, stub=""):
+    """Runs the loop with a container whose find reports `written` files (list per call)."""
+    agent = s.Agent(Session(3600)); calls = []
+    async def ex(cmd, t=120):
+      calls.append(cmd)
+      if cmd.startswith("touch"): return {"exit_code": 0, "output": ""}
+      if "find ." in cmd: return {"exit_code": 0, "output": written.pop(0) if written else ""}
+      if "grep" in cmd: return {"exit_code": 0, "output": stub}
+      return {"exit_code": 0, "output": ""}
+    agent.session.exec = ex
+    async def connect_mcp(): return "none"
+    async def complete(**kw): return script.pop(0)
+    async def run_tool(name, args): return "ok"
+    agent.connect_mcp, agent.complete, agent.run_tool = connect_mcp, complete, run_tool
+    return agent, asyncio.run(agent.run()), calls
+
+  def test_delivery_gate_sends_back_an_answer_without_files(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    script = [reply(s, "I'm sorry, but I'm not able to provide it."),
+              reply(s, calls=[("write_file", '{"path":"output/solution.py","content":"x"}')]), reply(s, "done")]
+    agent, out, calls = self._gate(s, script, ["", "./output/solution.py"], stub="./output/solution.py")
+    self.assertEqual(out, "done"); self.assertEqual(agent.delivery_nudges, 1); self.assertEqual(script, [])
+    sent = [m["content"] for m in agent.messages if m["role"] == "user" and "nothing can be graded" in m["content"]]
+    self.assertEqual(len(sent), 1); self.assertIn("./output/solution.py is still the stub", sent[0])
+    self.assertTrue(calls[0].startswith("touch /tmp/.djo2_start"))
+
+  def test_delivery_gate_is_bounded_and_silent_when_files_exist(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    agent, out, _ = self._gate(s, [reply(s, "a"), reply(s, "b"), reply(s, "c")], ["", "", ""])
+    self.assertEqual(out, "c"); self.assertEqual(agent.delivery_nudges, 2)
+    agent, out, _ = self._gate(s, [reply(s, "done")], ["./report.md"])
+    self.assertEqual(out, "done"); self.assertEqual(agent.delivery_nudges, 0)
+
+  def test_delivery_gate_never_blocks_on_its_own_failure(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    _, out, _, _ = drive(s, 3600, [reply(s, "done")])   # Session without exec: gate off
+    self.assertEqual(out, "done")
+
   def test_submission_yaml(self):
     with open(os.path.join(ROOT, "submission.yaml")) as f:
       txt = f.read()

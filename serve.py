@@ -181,6 +181,17 @@ to run it.
 
 VERIFY_PROMPT = """Before this answer is accepted, run one verification pass (DJO² gate). Read /tmp/djo2_ledger.md and, for every line, check the actual files: does each deliverable exist at the exact path, in the requested format, open without errors and pass its schema or validator (run it)? Is every hard constraint met with margin, re-computed with code from the final values in the deliverable (not from memory)? Are units, totals and references consistent across all files? Fix anything that fails, using your tools. Then answer again with the final summary of the deliverables and key results."""
 
+# DJO² delivery gate: before an answer is final, the harness itself checks that the agent wrote something in the work
+# directory. A summary or an apology without any written file scores 0 (dev run 51101613743: "I'm sorry, but I'm not able
+# to provide ..." after two reviews named the untouched stub). Sent back at most DELIVERY_NUDGES times, while time is left.
+DELIVERY_NUDGES = int(os.environ.get("DJO2_DELIVERY_NUDGES", "2"))
+DELIVERY_MARK = "/tmp/.djo2_start"
+DELIVERY_PROMPT = """The task is not done: no file in the work directory has been created or changed since you started{extra}, so \
+nothing can be graded and the score would be 0. Do not apologise and do not stop. Produce a minimal but valid version of \
+every required deliverable now, at the exact path and in the requested format (replace any stub completely), run it or \
+open it to prove it works, then improve it in the time left. Answer with the summary only after the files exist."""
+
+
 SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Write notes that let you \
 continue without them: what the task requires, what you found in the files, every file you created or changed (with \
 its path and state), the numbers and decisions so far, and what remains to do. Be specific."""
@@ -837,6 +848,7 @@ class Agent:
     self.output_ceiling = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
     self.verified = os.environ.get("DJO2_VERIFY", "1") == "0"  # one ledger verification pass per task
     self.reviews = 0  # independent review rounds done
+    self.delivery_nudges = 0  # answers sent back because nothing was written
     self.context_window: int | None = None  # learned from a context-full error
     self.max_output = self.output_ceiling  # the limit the last call asked for
     # max_tokens once an endpoint refuses this one
@@ -873,6 +885,7 @@ class Agent:
         },
         {"role": "user", "content": self.session.instruction},
     ]
+    await self.mark_start()
     # head: the text of an answer cut off at the output limit
     nudges, head = 0, ""
     while True:
@@ -930,6 +943,13 @@ class Agent:
                     "their exact paths, update /tmp/djo2_ledger.md, then answer again with the final summary."
                 ),
             })
+            continue
+        if visible(reply.text) and self.delivery_nudges < DELIVERY_NUDGES and self.time_for_verification():
+          missing = await self.nothing_written()
+          if missing is not None:
+            self.delivery_nudges += 1
+            await self.session.log(f"DJO² delivery gate {self.delivery_nudges}: nothing written yet")
+            self.messages.append({"role": "user", "content": DELIVERY_PROMPT.format(extra=missing)})
             continue
         if visible(reply.text) or nudges >= 2:
           return text or self.session.final_message
@@ -1013,6 +1033,30 @@ class Agent:
       self.messages, self.prompt_tokens = saved, saved_tokens
     await self.session.log(f"DJO² review {self.reviews} findings: {findings[:300]!r}")
     return findings
+
+  async def mark_start(self) -> None:
+    """Stamps the start time in the container, so the gate can tell new files from those the task shipped."""
+    try:
+      await self.session.exec(f"touch {DELIVERY_MARK}", 30)
+    except Exception as exc:  # the gate then stays silent; the run goes on
+      await self.session.log(f"DJO² delivery gate off: {str(exc)[:120]}")
+
+  async def nothing_written(self) -> str | None:
+    """'' or a short note if no file in the work directory is newer than the start stamp; None if files were written
+    or the check cannot run (never blocks an answer on its own failure)."""
+    try:
+      r = await self.session.exec(
+          f"[ -e {DELIVERY_MARK} ] || exit 3; find . -xdev \\( -name .git -o -name __pycache__ -o -name .venv \\) -prune "
+          f"-o -type f -newer {DELIVERY_MARK} -print 2>/dev/null | head -5", 60)
+    except Exception:
+      return None
+    if r.get("exit_code") != 0:
+      return None
+    if (r.get("output") or "").strip():
+      return None
+    stub = await self.session.exec("grep -rIl -m1 -i 'stub' --include='*.py' . 2>/dev/null | head -3", 30)
+    names = (stub.get("output") or "").split()
+    return f" ({', '.join(names)} is still the stub)" if names else ""
 
   def time_for_verification(self) -> bool:
     """True if enough time remains for a verification pass before the wrap-up window."""
