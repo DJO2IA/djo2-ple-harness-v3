@@ -68,12 +68,22 @@ def deployments():
   return out
 
 
+def judge_params(name, params):
+  """Local runs only: the task verifiers' judge aliases reach the same slow local model (about 7 output tokens/s on the runner),
+  and a verifier gives up after 840 s for all its gradings (run 51101613743: "judge timed out"). gpt-oss then reasons briefly
+  for the judge, so grading fits. The harness's own calls are unchanged. Google's leaderboard uses its own judge."""
+  p = dict(params)
+  if LOCAL and name.endswith("-judge"):
+    p["extra_body"] = {"chat_template_kwargs": {"reasoning_effort": "low"}, "reasoning_effort": "low"}
+  return p
+
+
 def main(path):
   deps = deployments()
   if not deps:
     sys.exit("zero-spend gate: no free upstream, nothing is started")
   cfg = {
-      "model_list": [{"model_name": n, "litellm_params": dict(p)} for n in NAMES for p in deps],
+      "model_list": [{"model_name": n, "litellm_params": judge_params(n, p)} for n in NAMES for p in deps],
       # no cooldowns: one upstream with a bogus rate-limit reset (a timestamp read as seconds) must never lock the
       # only route for days; rate limits are absorbed by the pacing in ci/noauth_shim.py; few retries here, they would only lengthen its queue
       "router_settings": {"routing_strategy": "simple-shuffle", "num_retries": 1, "retry_after": 10,
