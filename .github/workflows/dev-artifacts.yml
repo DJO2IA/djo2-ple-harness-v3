@@ -97,11 +97,15 @@ jobs:
           for t in $(gh release list -R ggml-org/llama.cpp --limit 15 --json tagName --jq '.[].tagName'); do
             gh release download "$t" -R ggml-org/llama.cpp -p '*bin-ubuntu-x64.tar.gz' -O /tmp/l.tgz && { echo "llama.cpp $t"; break; }; done
           tar xzf /tmp/l.tgz -C /tmp/llama
-          uv tool run --from huggingface_hub hf download "ggml-org/$M-GGUF" --include '*.gguf' --local-dir /tmp/w > /dev/null
-          F=$(find /tmp/w -name '*.gguf' | sort | head -1); S=$(find /tmp/llama -name llama-server -type f | head -1)
+          uv tool run --from huggingface_hub hf download "ggml-org/$M-GGUF" --include '*.gguf' --exclude '*eagle*' --local-dir /tmp/w > /dev/null
+          # the repo also holds an EAGLE3 draft model (eagle3-*.gguf); it is not servable alone: take the main weights only
+          F=$(find /tmp/w -name '*.gguf' ! -iname '*eagle*' ! -iname '*draft*' | sort | head -1); S=$(find /tmp/llama -name llama-server -type f | head -1)
+          test -n "$F" || { echo "::error::no main gguf"; ls -la /tmp/w; exit 1; }
+          echo "model file $F"; ls -la /tmp/w
           sha256sum "$F" | tee /tmp/model.sha256
           LD_LIBRARY_PATH=$(dirname "$S") nohup "$S" -m "$F" --jinja -t 4 -c 32768 -np 1 --port 8099 --host 127.0.0.1 > /tmp/llama.log 2>&1 &
           for i in $(seq 180); do curl -fsS localhost:8099/health >/dev/null 2>&1 && break; sleep 5; done
+          curl -fsS localhost:8099/health >/dev/null || { echo "::error::llama-server not healthy"; tail -40 /tmp/llama.log; exit 1; }
           curl -fsS localhost:8099/health; echo; free -g
           echo "DJO2_LOCAL_MODEL=$M" >> "$GITHUB_ENV"
       - name: Start model proxy (gpt-oss-120b over free endpoints, or the local model)
