@@ -151,6 +151,7 @@ class AgentLoop(unittest.TestCase):
     async def ex(cmd, t=120):
       calls.append(cmd)
       if cmd.startswith("touch"): return {"exit_code": 0, "output": ""}
+      if "find_spec" in cmd: return {"exit_code": 0, "output": "python3 tesseract \nnumpy PIL ifcopenshell\n"}
       if "find ." in cmd: return {"exit_code": 0, "output": written.pop(0) if written else ""}
       if "grep" in cmd: return {"exit_code": 0, "output": stub}
       return {"exit_code": 0, "output": ""}
@@ -177,6 +178,13 @@ class AgentLoop(unittest.TestCase):
     self.assertEqual(out, "c"); self.assertEqual(agent.delivery_nudges, 2)
     agent, out, _ = self._gate(s, [reply(s, "done")], ["./report.md"])
     self.assertEqual(out, "done"); self.assertEqual(agent.delivery_nudges, 0)
+
+  def test_container_inventory_reaches_the_task_message(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    agent, out, _ = self._gate(s, [reply(s, "done")], ["./x.md"])
+    task = [m["content"] for m in agent.messages if m["role"] == "user"][0]
+    self.assertIn("Container tools (measured at start): python3 tesseract numpy PIL ifcopenshell", task)
+    self.assertIn("You cannot see images", s.SYSTEM)
 
   def test_delivery_gate_never_blocks_on_its_own_failure(self):
     s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")

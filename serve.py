@@ -151,6 +151,10 @@ How to work (DJO² ledger-first method):
 - When the task says how the result is checked (a time limit, a format, a test), check it that way yourself.
 - Write each deliverable exactly where, under the name and in the format the task asks for. Write it early, then \
 improve it.
+- You cannot see images. For a drawing or scan among the inputs (png, jpg, tif, pdf), extract its content with the \
+tools listed in "Container tools" in the task message: OCR (tesseract, pytesseract, easyocr), pdftotext/pdfimages, \
+or image analysis in python (PIL, numpy, opencv: size, scale bar, line and grid detection, colour legends). Record \
+what you read and what you had to assume in the ledger and in the deliverable; never ignore a drawing silently.
 - Produce office and binary formats (docx, xlsx, pdf, ...) with code, such as python3 and the libraries in the \
 container, so they are real files of that format.
 - Validate every structured deliverable against its standard before you finish, with the tools in the container: \
@@ -190,6 +194,19 @@ DELIVERY_PROMPT = """The task is not done: no file in the work directory has bee
 nothing can be graded and the score would be 0. Do not apologise and do not stop. Produce a minimal but valid version of \
 every required deliverable now, at the exact path and in the requested format (replace any stub completely), run it or \
 open it to prove it works, then improve it in the time left. Answer with the summary only after the files exist."""
+
+
+# DJO²: what the task container offers, measured once at the start and given to the model with the task, so it uses
+# real tools (OCR, IFC, solvers) instead of guessing whether they exist. Read-only, 30 s cap, failure is silent.
+INVENTORY_SCRIPT = r"""
+for c in python3 tesseract pdftotext pdfimages libreoffice soffice convert gs ffmpeg node java gcc; do command -v $c >/dev/null 2>&1 && printf '%s ' "$c"; done
+command -v python3 >/dev/null 2>&1 && python3 - <<'PY' 2>/dev/null
+import importlib.util as u
+mods = ["numpy","scipy","pandas","sympy","pint","matplotlib","PIL","cv2","pytesseract","easyocr","ifcopenshell","ezdxf",
+        "docx","openpyxl","reportlab","fitz","pdfplumber","networkx","ortools","pulp","cvxpy","shapely","jsonschema","CoolProp","fluids","ht"]
+print(" ".join(m for m in mods if u.find_spec(m)))
+PY
+"""
 
 
 SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Write notes that let you \
@@ -886,6 +903,9 @@ class Agent:
         {"role": "user", "content": self.session.instruction},
     ]
     await self.mark_start()
+    inventory = await self.inventory()
+    if inventory:
+      self.messages[-1]["content"] += "\n\nContainer tools (measured at start): " + inventory
     # head: the text of an answer cut off at the output limit
     nudges, head = 0, ""
     while True:
@@ -1040,6 +1060,14 @@ class Agent:
       await self.session.exec(f"touch {DELIVERY_MARK}", 30)
     except Exception as exc:  # the gate then stays silent; the run goes on
       await self.session.log(f"DJO² delivery gate off: {str(exc)[:120]}")
+
+  async def inventory(self) -> str:
+    """Programs and python packages present in the task container ('' if the check fails)."""
+    try:
+      r = await self.session.exec(INVENTORY_SCRIPT, 30)
+    except Exception:
+      return ""
+    return " ".join((r.get("output") or "").split())[:800] if r.get("exit_code") == 0 else ""
 
   async def nothing_written(self) -> str | None:
     """'' or a short note if no file in the work directory is newer than the start stamp; None if files were written
