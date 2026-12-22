@@ -13,13 +13,13 @@
 # limitations under the License.
 
 name: djo2-ple-harness
-model_api: google-cloud/gpt-oss-120b
+model_api: google-cloud/gemini-4-neon
 install: >-
   uv venv --python 3.12 /opt/harness/venv
   && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
 serve: /opt/harness/venv/bin/python {src}/serve.py
-# gpt-oss 120B has a 131,072-token context window: compact at 90,000 to leave room for the 32,000-token reply.
 env:
-  COMPACT_AT_TOKENS: "90000"
-  # 4.5 h: the dev evaluation runs in 6 h CI jobs and the grader needs the rest (runs of 11.12.2026 were cut off ungraded).
-  DJO2_TIME_CAP_SEC: "16200"
+  # Gemini 4 Neon: 1,048,576-token window, up to 65,536 output tokens, highest reasoning level xhigh (kit docs/models.md)
+  REASONING_EFFORT: "xhigh"
+  MAX_OUTPUT_TOKENS: "64000"
+  COMPACT_AT_TOKENS: "250000"

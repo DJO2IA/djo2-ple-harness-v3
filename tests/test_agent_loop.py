@@ -45,11 +45,11 @@ os.environ.setdefault("MODEL_API_KEY", "test")
 
 
 def load(**env):
-  for k in ("DJO2_VERIFY", "DJO2_VERIFY_MIN_SEC", "DJO2_REVIEWS"):
+  for k in ("DJO2_VERIFY", "DJO2_VERIFY_MIN_SEC", "DJO2_REVIEWS", "DJO2_VISION"):
     os.environ.pop(k, None)
   os.environ.update(env)
-  import serve
-  return importlib.reload(serve)
+  import harness
+  return importlib.reload(harness)
 
 
 class Session:
@@ -143,7 +143,7 @@ class AgentLoop(unittest.TestCase):
     s = load()
     self.assertIn("/tmp/djo2_ledger.md", s.SYSTEM)
     self.assertIn("/tmp/djo2_ledger.md", s.VERIFY_PROMPT)
-    s.SYSTEM.format(workdir="/app", mcp="none", minutes=60)  # placeholders intact
+    s.SYSTEM.format(workdir="/app", mcp="none", minutes=60, images="")  # placeholders intact
 
   def _gate(self, s, script, written, stub=""):
     """Runs the loop with a container whose find reports `written` files (list per call)."""
@@ -185,7 +185,7 @@ class AgentLoop(unittest.TestCase):
     agent, out, _ = self._gate(s, [reply(s, "done")], ["./x.md"])
     task = [m["content"] for m in agent.messages if m["role"] == "user"][0]
     self.assertIn("Container tools (measured at start): python3 tesseract numpy PIL ifcopenshell", task)
-    self.assertIn("You cannot see images", s.SYSTEM)
+    self.assertIn("You cannot see images", agent.messages[0]["content"])  # text-only model
 
   def test_drawings_are_read_once_and_announced(self):
     s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
@@ -230,6 +230,72 @@ class AgentLoop(unittest.TestCase):
     s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
     _, out, _, _ = drive(s, 3600, [reply(s, "done")])   # Session without exec: gate off
     self.assertEqual(out, "done")
+
+  # --- images (view_image) ---
+  def _viewer(self, s, png=b"\x89PNG" + b"x" * 50, code=0):
+    agent = s.Agent(Session(3600)); cmds = []
+    async def ex(cmd, t=120):
+      cmds.append(cmd); return {"exit_code": code, "output": "page 4000x3000 px, region 2000x1500 px, shown at 2000x1500 px\n"}
+    async def rd(path):
+      return png
+    agent.session.exec, agent.session.read_file, agent.session.limits = ex, rd, {}
+    return agent, cmds
+
+  def test_view_image_reaches_the_model_as_an_image_part(self):
+    s = load(DJO2_VISION="1")
+    self.assertIn("view_image", [t["function"]["name"] for t in s.TOOLS])
+    agent, cmds = self._viewer(s)
+    async def go():
+      out = await agent.run_tool("view_image", {"path": "in/A 101.png", "crop": [0.5, 0, 1, 0.5]})
+      agent.messages = [{"role": "system", "content": "s"}, {"role": "tool", "tool_call_id": "c", "content": out}]
+      agent.send_images()
+    asyncio.run(go())
+    self.assertIn("'/app/in/A 101.png'", cmds[0])  # quoted
+    m = agent.messages[-1]
+    self.assertTrue(s.has_image(m)); self.assertEqual(m["role"], "user")
+    self.assertTrue(m["content"][1]["image_url"]["url"].startswith("data:image/png;base64,"))
+    self.assertEqual(agent.new_images, [])
+    self.assertLess(agent.estimate_prompt_tokens(), 3000)  # base64 is not counted as text
+
+  def test_view_image_rejects_bad_input_and_text_only_models_do_not_get_it(self):
+    s = load(DJO2_VISION="1")
+    agent, _ = self._viewer(s)
+    self.assertIn("crop must be", asyncio.run(agent.run_tool("view_image", {"path": "a.png", "crop": [0.9, 0, 0.1, 1]})))
+    agent, _ = self._viewer(s, png=b"plain text", code=1)
+    self.assertIn("cannot show", asyncio.run(agent.run_tool("view_image", {"path": "a.txt"})))
+    self.assertEqual(agent.new_images, [])
+    s = load()  # test-model: text only
+    self.assertNotIn("view_image", [t["function"]["name"] for t in s.TOOLS])
+    self.assertIn("cannot see images", s.IMAGES_TEXT_ONLY)
+
+  def test_images_are_dropped_when_refused_and_when_compacting(self):
+    s = load(DJO2_VISION="1")
+    agent, _ = self._viewer(s)
+    pic = lambda: {"role": "user", "content": [{"type": "text", "text": "Image"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}]}
+    agent.messages = [{"role": "system", "content": "s"}] + [pic() for _ in range(12)]
+    asyncio.run(agent.compact())
+    self.assertEqual(sum(map(s.has_image, agent.messages)), s.KEEP_IMAGES)
+    self.assertFalse(agent.drop_images("max_tokens is too large"))
+    self.assertTrue(asyncio.run(agent.remedy("this model does not support image input")))
+    self.assertEqual(sum(map(s.has_image, agent.messages)), 0)
+    self.assertIn("takes no images", asyncio.run(agent.view_image("a.png")))
+
+  def test_view_script_renders_and_crops(self):
+    try:
+      from PIL import Image
+    except ImportError:
+      self.skipTest("Pillow not installed")
+    import subprocess, tempfile
+    s = load(DJO2_VISION="1"); d = tempfile.mkdtemp()
+    Image.new("RGB", (6000, 4000), "white").save(d + "/a.png")
+    Image.new("RGB", (800, 600), "white").save(d + "/a.pdf")
+    for src, box, size in (("a.png", "0,0,1,1", (2000, 1333)), ("a.png", "0.5,0.5,0.75,0.75", (1500, 1000)), ("a.pdf", "0,0,1,1", None)):
+      r = subprocess.run([sys.executable, "-c", s.VIEW_SCRIPT, f"{d}/{src}", "1", box, d + "/o"], capture_output=True, text=True)
+      if src.endswith("pdf") and r.returncode == 9:
+        continue
+      self.assertEqual(r.returncode, 0, r.stderr)
+      if size:
+        self.assertEqual(Image.open(d + "/o").size, size)
 
   def test_submission_yaml(self):
     with open(os.path.join(ROOT, "submission.yaml")) as f:

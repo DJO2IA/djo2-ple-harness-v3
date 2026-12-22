@@ -28,8 +28,12 @@ reference implementation.
 
 ## Model
 
-`google-cloud/gpt-oss-120b` – an open-weight model with a strong cost profile, which matters because the final
-ranking uses the performance/cost Pareto frontier.
+`google-cloud/gemini-4-neon` at reasoning effort `xhigh`. Many PLE inputs are drawings, so the model has to see them:
+`view_image` shows it any image or pdf page of the task container, whole or zoomed into a region. Text-only models
+(gpt-oss, GLM) still work: they get the OCR text of the drawings instead.
+
+The committed `artifacts/` were produced earlier with `google-cloud/gpt-oss-120b` and an older version of this harness,
+on 15 of the 29 dev tasks. They do not show what the current model and harness score.
 
 ## Rules compliance
 
