@@ -4,13 +4,14 @@
 import http.client, os, random, sys, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-UP = urllib.parse.urlsplit(sys.argv[2])  # e.g. https://oai.endpoints.kepler.ai.cloud.ovh.net/v1
+UP = urllib.parse.urlsplit(sys.argv[2]) if __name__ == "__main__" else None  # e.g. https://oai.endpoints.kepler.ai.cloud.ovh.net/v1
 
 # OVH documents 2 requests per minute, per IP and per model, for anonymous access. Refused requests come back fast, so
 # retrying after a few seconds only keeps the window full (the 6 h stalls of 11.12.2026). Every upstream call, retries
 # included, therefore takes the next slot of one shared schedule.
 GAP = float(os.environ.get("SHIM_MIN_GAP_SEC", "32"))
 MAX_WAIT = float(os.environ.get("SHIM_MAX_WAIT_SEC", "600"))
+TIMEOUT = float(os.environ.get("SHIM_TIMEOUT_SEC", "900"))
 # Without a single answer for this long, /tmp/shim.dead is written and the CI job stops the run (invalid, not a zero)
 # instead of holding a runner for 6 h (run 50110754596: 369 refusals in a row).
 DEAD_AFTER = float(os.environ.get("SHIM_DEAD_AFTER_SEC", "5400"))
@@ -69,6 +70,10 @@ def pause(streak):
   return min(600.0, 60.0 * 2 ** max(0, streak - 3))
 
 
+def answered(method, path, status, size, complete):
+  return method == "POST" and path.rstrip("/").endswith("completions") and 200 <= status < 300 and size > 0 and complete
+
+
 class H(BaseHTTPRequestHandler):
   protocol_version = "HTTP/1.1"
 
@@ -84,15 +89,16 @@ class H(BaseHTTPRequestHandler):
     while take_slot(deadline):
       if conn is not None:
         conn.close()
-      conn = http.client.HTTPSConnection(UP.hostname, UP.port or 443, timeout=900)
+      # https for a provider; plain http only for a model served on this runner itself (llama.cpp, see dev-artifacts.yml)
+      conn = (http.client.HTTPConnection(UP.hostname, UP.port or 80, timeout=TIMEOUT) if UP.scheme == "http" and UP.hostname in ("127.0.0.1", "localhost")
+              else http.client.HTTPSConnection(UP.hostname, UP.port or 443, timeout=TIMEOUT))
       try:
         conn.request(method, path, body=body, headers=hdrs)
         r = conn.getresponse()
       except OSError:
         r = None
       if r is not None and r.status not in (429, 500, 502, 503, 504):
-        count("ok")
-        break
+        break  # terminal: counted after the reply, and only a complete answer counts as answered
       sys.stderr.write(describe(r, body) + "\n")
       streak = count("busy")
       ra = 0.0
@@ -103,6 +109,7 @@ class H(BaseHTTPRequestHandler):
           pass
       push_back(max(ra if 0 < ra <= 3600 else 0, pause(streak)) + random.uniform(0, 3))
     if r is None:
+      count("busy")
       self.send_error(503); return
     self.send_response(r.status)
     for k, v in r.getheaders():
@@ -110,12 +117,20 @@ class H(BaseHTTPRequestHandler):
         self.send_header(k, v)
     self.send_header("transfer-encoding", "chunked")
     self.end_headers()
-    while True:
-      chunk = r.read1(65536) if hasattr(r, "read1") else r.read(65536)
-      if not chunk:
-        break
-      self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk)); self.wfile.flush()
-    self.wfile.write(b"0\r\n\r\n"); conn.close()
+    size, complete = 0, False
+    try:
+      while True:
+        chunk = r.read1(65536) if hasattr(r, "read1") else r.read(65536)
+        if not chunk:
+          complete = True
+          break
+        size += len(chunk)
+        self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk)); self.wfile.flush()
+      self.wfile.write(b"0\r\n\r\n")
+    finally:
+      conn.close()
+      # only a finished, non-empty 2xx reply to a completion request is an answer (400/401/402/404, GET, cut-off: not)
+      count("ok" if answered(method, self.path, r.status, size, complete) else "busy")
 
   def do_POST(self):
     self._go("POST")

@@ -19,6 +19,9 @@ on:
       batch:
         description: "tasks per batch when choosing missing ones"
         default: "2"
+      local_model:
+        description: "dev only: serve this open-weights model with llama.cpp on the runner instead of providers (gpt-oss-20b); empty = providers"
+        default: ""
 permissions:
   contents: write
 concurrency: { group: dev-artifacts, cancel-in-progress: false }
@@ -82,15 +85,38 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Install Harbor
         run: uv tool install harbor==0.20.0 --with websockets
-      - name: Start model proxy (gpt-oss-120b over free endpoints)
+      # Owner decision 22.12.2026: no free gpt-oss-120b upstream is left, so development is measured with an open-weights model
+      # served on the runner itself (llama.cpp, MXFP4 GGUF from ggml-org). No provider, no key, no cost. These are dev
+      # measurements with that model, labelled by branch and input; they are not gpt-oss-120b results.
+      - name: Local model on the runner (llama.cpp)
+        if: inputs.local_model != ''
+        env: { GH_TOKEN: "${{ github.token }}", M: "${{ inputs.local_model }}" }
+        run: |
+          case "$M" in gpt-oss-20b) ;; *) echo "::error::only gpt-oss-20b is set up"; exit 1;; esac
+          mkdir -p /tmp/llama /tmp/w
+          for t in $(gh release list -R ggml-org/llama.cpp --limit 15 --json tagName --jq '.[].tagName'); do
+            gh release download "$t" -R ggml-org/llama.cpp -p '*bin-ubuntu-x64.tar.gz' -O /tmp/l.tgz && { echo "llama.cpp $t"; break; }; done
+          tar xzf /tmp/l.tgz -C /tmp/llama
+          uv tool run --from huggingface_hub hf download "ggml-org/$M-GGUF" --include '*.gguf' --local-dir /tmp/w > /dev/null
+          F=$(find /tmp/w -name '*.gguf' | sort | head -1); S=$(find /tmp/llama -name llama-server -type f | head -1)
+          sha256sum "$F" | tee /tmp/model.sha256
+          LD_LIBRARY_PATH=$(dirname "$S") nohup "$S" -m "$F" --jinja -t 4 -c 32768 -np 1 --port 8099 --host 127.0.0.1 > /tmp/llama.log 2>&1 &
+          for i in $(seq 180); do curl -fsS localhost:8099/health >/dev/null 2>&1 && break; sleep 5; done
+          curl -fsS localhost:8099/health; echo; free -g
+          echo "DJO2_LOCAL_MODEL=$M" >> "$GITHUB_ENV"
+      - name: Start model proxy (gpt-oss-120b over free endpoints, or the local model)
         env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
-          SCALEWAY_API_KEY: ${{ secrets.SCALEWAY_API_KEY }}
+          GROQ_API_KEY: ${{ inputs.local_model == '' && secrets.GROQ_API_KEY || '' }}
+          CEREBRAS_API_KEY: ${{ inputs.local_model == '' && secrets.CEREBRAS_API_KEY || '' }}
+          SCALEWAY_API_KEY: ${{ inputs.local_model == '' && secrets.SCALEWAY_API_KEY || '' }}
         run: |
           KEY=$(openssl rand -hex 24); echo "::add-mask::$KEY"; echo "MODEL_PROXY_KEY=$KEY" >> "$GITHUB_ENV"
           export MODEL_PROXY_KEY=$KEY
-          nohup python3 entry/ci/noauth_shim.py 4100 https://oai.endpoints.kepler.ai.cloud.ovh.net/v1 > /tmp/shim.log 2>&1 &
+          if [ -n "${DJO2_LOCAL_MODEL:-}" ]; then
+            SHIM_MIN_GAP_SEC=0 SHIM_TIMEOUT_SEC=1800 nohup python3 entry/ci/noauth_shim.py 4100 http://127.0.0.1:8099/v1 > /tmp/shim.log 2>&1 &
+          else
+            nohup python3 entry/ci/noauth_shim.py 4100 https://oai.endpoints.kepler.ai.cloud.ovh.net/v1 > /tmp/shim.log 2>&1 &
+          fi
           python3 entry/ci/proxy_config.py /tmp/proxy.yaml
           nohup uv run --no-project --python 3.11 --with 'litellm[proxy]==1.90.0' litellm --config /tmp/proxy.yaml \
             --host 127.0.0.1 --port 4001 > /tmp/proxy.log 2>&1 &
@@ -135,6 +161,7 @@ jobs:
       - name: Proxy log tail
         if: always()
         run: |
+          if [ -f /tmp/model.sha256 ]; then echo "local model: $(cat /tmp/model.sha256)"; grep -E 'eval time' /tmp/llama.log | tail -6 || true; fi
           grep -m 12 'refused:' /tmp/shim.log || true
           tail -n 8 /tmp/shim.log; tail -n 40 /tmp/proxy.log | sed -E 's/(Bearer|api_key)[^ ,]*/\1 ***/g' || true
       - uses: actions/upload-artifact@v4

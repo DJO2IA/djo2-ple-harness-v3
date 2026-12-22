@@ -45,7 +45,13 @@ def probe(env, model, base):
     return True
 
 
+LOCAL = os.environ.get("DJO2_LOCAL_MODEL", "")  # e.g. gpt-oss-20b served by llama.cpp on this runner (owner decision 22.12.2026, dev only)
+
+
 def deployments():
+  if LOCAL:
+    # Only the model on this runner, through ci/noauth_shim.py (counts complete answers). No provider, no key, no cost.
+    return [{"model": "openai/" + LOCAL, "api_base": "http://127.0.0.1:4100/v1", "api_key": "none", "timeout": 1800, "stream_timeout": 1800}]
   out = []
   for env, model, base in UPSTREAMS:
     if env and not os.environ.get(env):
@@ -77,6 +83,9 @@ def main(path):
   }
   with open(path, "w") as f:
     json.dump(cfg, f, indent=1)  # JSON is valid YAML
+  if LOCAL:
+    print(f"1 upstream: local llama.cpp {LOCAL} on this runner (served under the entry's model name; dev measurement only)")
+    return
   print(f"{len(deps)} upstream(s): " + ", ".join(("ovh-anonymous" if "4100" in p["api_base"] else p["api_base"].split("/")[2]) for p in deps))
 
 
