@@ -25,3 +25,7 @@ This module verifies arithmetic dimensions and explicit plausibility rules. It
 does not select a design code, infer a safety factor, or certify compliance.
 Those values must come from the task and be recorded in the requirements
 ledger.
+
+## Verification command
+
+Run `python3 -m unittest -v tests/test_engineering_checks.py` together with `python3 tests/test_agent_loop.py`. The branch kit workflow runs both suites before the official mock `kit check`.
