@@ -225,6 +225,8 @@ jobs:
             run/attempt*/**/verifier/reward.*
           include-hidden-files: true
           if-no-files-found: warn
+          # the merge job reads these minutes later; keep them short so the shared storage quota is not hit
+          retention-days: 2
   merge:
     needs: [plan, run]
     # The declared model commits to the branch itself; every other model commits to a branch of its own (results/...), which names it.
