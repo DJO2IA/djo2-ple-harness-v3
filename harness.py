@@ -41,6 +41,7 @@ from typing import Any
 
 import openai
 import taskbridge
+import engineering_checks
 
 MODEL = os.environ.get("MODEL_NAME", "")
 # The model's highest reasoning level: max for Claude, GLM, GPT-6 and
@@ -159,6 +160,7 @@ How to work (DJO² ledger-first method):
 - Before any design work, write a requirements ledger to /tmp/djo2_ledger.md (outside the work directory, it is not a deliverable): every deliverable (exact path, file name, format), every explicit constraint, which of them are HARD constraints (safety, code compliance, feasibility, physical limits), the design objective (e.g. minimise cost, weight or material), the units and the governing codes or standards the task names. Update the ledger as you learn.
 - Grading logic you must respect: a deliverable that breaks any hard constraint loses most of its credit, however good the rest is. So first make every hard constraint hold with a clear, documented margin; only then optimise the objective as far as the constraints allow instead of stopping at a merely compliant design.
 - Work in small, verified steps. Compute numbers with code rather than by hand, keep units explicit in every calculation, and cross-check each key result with an independent method or a limiting case.
+- Before accepting numeric engineering results, call engineering_check for unit conversion, supported deterministic formulas, and explicit plausibility rules. An unknown unit or failed check is a hard stop: correct the inputs or document why the check does not apply; never guess a conversion. This gate checks arithmetic, not code or regulatory compliance.
 - State assumptions explicitly in the deliverable when the task leaves something open, and choose the conservative option for safety-relevant values.
 - When the task says how the result is checked (a time limit, a format, a test), check it that way yourself.
 - Write each deliverable exactly where, under the name and in the format the task asks for. Write it early, then \
@@ -327,6 +329,14 @@ TOOLS = [
         old_text={"type": "string"},
         new_text={"type": "string"},
         replace_all={"type": "boolean"},
+    ),
+    tool(
+        "engineering_check",
+        "Deterministically convert engineering units, run supported formulas"
+        " (stress, moment, DC/three-phase power, resistance, energy), and apply"
+        " explicit plausibility checks. Unknown units and dimensions fail closed.",
+        ["payload"],
+        payload={"type": "object"},
     ),
 ]
 VIEW_TOOL = tool(
@@ -1917,6 +1927,7 @@ class Agent:
           "read_file": self.read_file,
           "write_file": self.write_file,
           "edit_file": self.edit_file,
+          "engineering_check": self.engineering_check,
           **({"view_image": self.view_image} if VISION else {}),
       }.get(name)
       return (
@@ -1934,6 +1945,14 @@ class Agent:
         RuntimeError,
     ) as exc:
       return f"error: {type(exc).__name__}: {exc}"
+
+  async def engineering_check(self, payload: dict[str, Any]) -> str:
+    """Runs deterministic unit, formula, and plausibility checks."""
+    return json.dumps(
+        engineering_checks.evaluate(payload),
+        sort_keys=True,
+        allow_nan=False,
+    )
 
   def path(self, path: str) -> str:
     """Resolves `path` relative to `self.session.workdir` if not absolute.
