@@ -113,6 +113,8 @@ PROMPT_RE = re.compile(
     r"|input token count \((\d+)\)|request contains (\d+) tokens",
     re.I,
 )
+# DJO²: the reviewer's all-clear, only when the answer starts with it ("1. The memo claims NO DEFECTS, but ..." is a finding)
+NO_DEFECTS = re.compile(r"\W*(?:there are |i found )?no defects\b(?!\W*(?:in|except|but|other)\b)", re.I)
 MIN_OUTPUT = 1024  # the fewest output tokens to ask for
 # characters an unread tool result keeps, however full the context
 UNREAD_KEEP = 600
@@ -148,7 +150,7 @@ client = openai.AsyncOpenAI(
     base_url=os.environ.get("MODEL_BASE_URL"),
     api_key=os.environ.get("MODEL_API_KEY") or "none",
     max_retries=0,
-    timeout=900,
+    timeout=1740,  # DJO²: xhigh reasoning can stay silent for many minutes; the egress proxy cuts idle connections at 1800 s
 )
 
 SYSTEM = """You are an expert engineer working on a task in a Linux container. Your tools act inside it: bash (it \
@@ -235,8 +237,9 @@ PY
 # Run 51142430460: told only how to do it, gpt-oss-20b answered that the task "can only be derived from the seven PNG drawing sheets".
 OCR_SCRIPT = r"""
 command -v tesseract >/dev/null 2>&1 || exit 0
-out=/tmp/djo2_drawings.txt; : > "$out"; n=0
+out=/tmp/djo2_drawings.txt; : > "$out"; SECONDS=0
 find . -xdev \( -name .git -o -name output -o -name node_modules \) -prune -o -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.tif' -o -iname '*.tiff' \) -print 2>/dev/null | sort | head -16 | while read -r f; do
+  [ "$SECONDS" -lt "${DJO2_OCR_SEC:-390}" ] || break
   printf '===== %s =====\n' "$f" >> "$out"
   timeout 25 tesseract "$f" - --psm 11 2>/dev/null | tr -s ' \n' | head -c 6000 >> "$out"; printf '\n' >> "$out"
 done
@@ -244,8 +247,8 @@ printf 'images=%s chars=%s\n' "$(grep -c '^===== ' "$out")" "$(wc -c < "$out")"
 """
 
 
-# DJO² keep-working: commands that run a deliverable script from the work directory (python3 output/solution.py ...).
-KEEP_RUN = re.compile(r"^(?:cd [^;&|]+ && )?python3? (?:\./)?[\w./-]+\.py(?: [^;&|<>`$]*)?$")
+# DJO² keep-working: commands that run one python script and nothing else (python3 output/solution.py ...).
+KEEP_RUN = re.compile(r"^(?:cd (?P<dir>[\w./-]+) && )?python3? (?P<script>[\w./-]+\.py)(?: [^;&|<>`$\n]*)?$")
 KEEP_DIR = "/tmp/djo2_last_good"
 
 
@@ -358,30 +361,43 @@ except ImportError:
     sys.exit(9)
 Image.MAX_IMAGE_PIXELS = None
 if open(src, "rb").read(5) == b"%PDF-":
-    zoom = min(4.0, 1 / max(box[2] - box[0], box[3] - box[1], 0.01))
-    dpi = int(110 * zoom)
+    # render only the region, at the resolution that fills the picture: sharp small text, and no 600 dpi full A0 page in memory
+    def res(wpt, hpt):
+        return int(max(36, min(600, 72 * 2000 / max((box[2] - box[0]) * wpt, (box[3] - box[1]) * hpt, 1))))
     try:
         import fitz
         doc = fitz.open(src)
         if not 1 <= page <= len(doc): sys.exit("the pdf has %d page(s)" % len(doc))
-        pix = doc[page - 1].get_pixmap(dpi=dpi, alpha=False)
+        pg = doc[page - 1]; r = pg.rect; dpi = res(r.width, r.height)
+        clip = fitz.Rect(r.x0 + box[0] * r.width, r.y0 + box[1] * r.height, r.x0 + box[2] * r.width, r.y0 + box[3] * r.height)
+        pix = pg.get_pixmap(dpi=dpi, alpha=False, clip=clip)
         im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+        full = (int(r.width * dpi / 72), int(r.height * dpi / 72))
     except ImportError:
         d = tempfile.mkdtemp()
         try:
-            r = subprocess.run(["pdftoppm", "-r", str(dpi), "-f", str(page), "-l", str(page), "-png", src, d + "/p"], capture_output=True, text=True)
+            info = subprocess.run(["pdfinfo", "-f", str(page), "-l", str(page), src], capture_output=True, text=True).stdout
+            size = [l.split("size:")[1].split() for l in info.splitlines() if "size:" in l and "pts" in l]
+            rot = [int(l.split("rot:")[1]) for l in info.splitlines() if " rot:" in l]
+            wpt, hpt = (float(size[0][0]), float(size[0][2])) if size else (612.0, 792.0)
+            if rot and rot[0] % 180: wpt, hpt = hpt, wpt
+            dpi = res(wpt, hpt); k = dpi / 72
+            r = subprocess.run(["pdftoppm", "-r", str(dpi), "-f", str(page), "-l", str(page), "-x", str(int(box[0] * wpt * k)), "-y", str(int(box[1] * hpt * k)),
+                                "-W", str(max(1, int((box[2] - box[0]) * wpt * k))), "-H", str(max(1, int((box[3] - box[1]) * hpt * k))), "-png", src, d + "/p"], capture_output=True, text=True)
         except FileNotFoundError:
             sys.exit(9)
         got = glob.glob(d + "/p*.png")
         if not got: sys.exit("could not render page %d: %s" % (page, r.stderr[-200:]))
-        im = Image.open(got[0])
+        im = Image.open(got[0]); full = (int(wpt * k), int(hpt * k))
 else:
     im = Image.open(src)
     if page > 1: im.seek(page - 1)
+    full = None
 if im.mode not in ("RGB", "L"):
     im = im.convert("RGBA"); bg = Image.new("RGB", im.size, "white"); bg.paste(im, mask=im.split()[3]); im = bg
-w, h = im.size
-im = im.crop((int(box[0] * w), int(box[1] * h), max(int(box[2] * w), int(box[0] * w) + 1), max(int(box[3] * h), int(box[1] * h) + 1)))
+w, h = full or im.size
+if not full:
+    im = im.crop((int(box[0] * w), int(box[1] * h), max(int(box[2] * w), int(box[0] * w) + 1), max(int(box[3] * h), int(box[1] * h) + 1)))
 size = im.size
 im.thumbnail((2000, 2000), Image.LANCZOS)
 im.save(out, "PNG")
@@ -997,10 +1013,11 @@ class Agent:
     self.output_ceiling = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
     self.verified = os.environ.get("DJO2_VERIFY", "1") == "0"  # one ledger verification pass per task
     self.reviews = 0  # independent review rounds done
+    self.container_note = ""  # tools of the task container, for author and reviewer
     self.new_images: list[dict[str, Any]] = []  # image parts to send after this turn's tool results
     self.images_ok = VISION  # False once the endpoint refuses images
     self.delivery_nudges = 0  # answers sent back because nothing was written
-    self.good_run: str | None = None  # last command that ran a deliverable script in the work directory with exit 0
+    self.scripts: dict[str, str] = {}  # python scripts in the work directory that ran once -> ok | failed | unknown
     self.context_window: int | None = None  # learned from a context-full error
     self.max_output = self.output_ceiling  # the limit the last call asked for
     # max_tokens once an endpoint refuses this one
@@ -1050,7 +1067,8 @@ class Agent:
     await self.mark_start()
     inventory = await self.inventory()
     if inventory:
-      self.messages[-1]["content"] += "\n\nContainer tools (measured at start): " + inventory
+      self.container_note = "\n\nContainer tools (measured at start): " + inventory
+      self.messages[-1]["content"] += self.container_note
     drawings = await self.read_drawings()
     if drawings:
       self.messages[-1]["content"] += drawings
@@ -1092,6 +1110,14 @@ class Agent:
               ),
           })
           continue
+        if visible(reply.text) and self.delivery_nudges < DELIVERY_NUDGES and self.time_for_verification():
+          # first of all gates: verifying or reviewing an empty delivery costs an hour and proves nothing
+          missing = await self.nothing_written()
+          if missing is not None:
+            self.delivery_nudges += 1
+            await self.session.log(f"DJO² delivery gate {self.delivery_nudges}: nothing written yet")
+            self.messages.append({"role": "user", "content": DELIVERY_PROMPT.format(extra=missing)})
+            continue
         if visible(reply.text) and not self.verified and self.time_for_verification():
           # DJO² gate: one verification pass against the requirements ledger before the answer is final
           self.verified = True
@@ -1101,7 +1127,7 @@ class Agent:
           # DJO² team: an independent reviewer (fresh context, same model) checks the work; the author fixes
           self.reviews += 1
           findings = await self.review()
-          if findings and "NO DEFECTS" not in findings.upper()[:200]:
+          if findings and not NO_DEFECTS.match(findings):
             self.messages.append({
                 "role": "user",
                 "content": (
@@ -1111,13 +1137,6 @@ class Agent:
                     "their exact paths, update /tmp/djo2_ledger.md, then answer again with the final summary."
                 ),
             })
-            continue
-        if visible(reply.text) and self.delivery_nudges < DELIVERY_NUDGES and self.time_for_verification():
-          missing = await self.nothing_written()
-          if missing is not None:
-            self.delivery_nudges += 1
-            await self.session.log(f"DJO² delivery gate {self.delivery_nudges}: nothing written yet")
-            self.messages.append({"role": "user", "content": DELIVERY_PROMPT.format(extra=missing)})
             continue
         if visible(reply.text) or nudges >= 2:
           return text or self.session.final_message
@@ -1169,7 +1188,7 @@ class Agent:
     start = asyncio.get_running_loop().time()
     self.messages = [
         saved[0],
-        {"role": "user", "content": REVIEW_PROMPT + self.session.instruction},
+        {"role": "user", "content": REVIEW_PROMPT + self.session.instruction + self.container_note},
     ]
     self.prompt_tokens = 0
     findings = ""
@@ -1211,31 +1230,45 @@ class Agent:
     except Exception as exc:  # the gate then stays silent; the run goes on
       await self.session.log(f"DJO² delivery gate off: {str(exc)[:120]}")
 
-  async def note_good_run(self, command: str, result: dict[str, Any]) -> None:
-    """After a script in the work directory ran with exit 0, keeps a copy of everything written since the start.
-    gpt-oss-20b (run 51131791552) produced a valid IFC once and then broke solution.py by editing it until the end."""
-    if result.get("exit_code") != 0 or result.get("timed_out") or not KEEP_RUN.match(command.strip()):
+  async def note_run(self, command: str, result: dict[str, Any]) -> None:
+    """Remembers, per python script in the work directory, its last version that ran with exit 0 (a copy outside the work
+    directory) and whether its latest run failed. gpt-oss-20b (run 51131791552) produced a valid IFC once and then broke
+    solution.py by editing it until the end."""
+    m = KEEP_RUN.match(command.strip())
+    if not m:
+      # run in a way this check cannot judge (pipe, heredoc, chain): its latest state is unknown, so do not call it broken
+      for path in self.scripts:
+        if posixpath.basename(path) in command:
+          self.scripts[path] = "unknown"
       return
-    r = await self.session.exec(
-        f"[ -e {DELIVERY_MARK} ] || exit 3; rm -rf {KEEP_DIR}.new && mkdir -p {KEEP_DIR}.new && "
-        f"find . -xdev \\( -name .git -o -name __pycache__ -o -name .venv \\) -prune -o -type f -newer {DELIVERY_MARK} -size -50M -print0 "
-        f"| head -z -n 200 | xargs -0 -r cp --parents -p -t {KEEP_DIR}.new && rm -rf {KEEP_DIR} && mv {KEEP_DIR}.new {KEEP_DIR}", 60)
+    path = posixpath.normpath(posixpath.join(self.session.workdir, m.group("dir") or "", m.group("script")))
+    if not path.startswith(self.session.workdir.rstrip("/") + "/"):
+      return  # scratch scripts are not deliverables
+    if result.get("exit_code") != 0 or result.get("timed_out"):
+      if path in self.scripts:
+        self.scripts[path] = "failed"
+      return
+    copy = shlex.quote(KEEP_DIR + path)
+    r = await self.session.exec(f"mkdir -p {shlex.quote(posixpath.dirname(KEEP_DIR + path))} && cp -p {shlex.quote(path)} {copy}", 60)
     if r.get("exit_code") == 0:
-      self.good_run = command.strip()
+      self.scripts[path] = "ok"
 
   async def keep_working_version(self) -> None:
-    """At the end: if the last script that once worked fails now, put back the files from its last good run."""
+    """At the end: puts back the last working version of a script that is broken now (its latest run failed, or it no longer
+    parses). Only the script itself is restored and nothing is executed: re-running a generator here could overwrite
+    deliverables the agent finished by other means, and restoring older deliverables would throw away later work."""
     left = self.session.time_left()
-    if not self.good_run or (left is not None and left < 150):
+    if not self.scripts or (left is not None and left < 60):
       return
-    now = await self.session.exec(self.good_run, 120)
-    if now.get("exit_code") == 0:
-      return
-    back = await self.session.exec(f"[ -d {KEEP_DIR} ] && cp -a {KEEP_DIR}/. . && echo restored", 60)
-    if "restored" in (back.get("output") or ""):
-      await self.session.log(f"DJO² keep-working: final version failed (exit {now.get('exit_code')}); restored the last working files of: {self.good_run[:120]}")
-      again = await self.session.exec(self.good_run, 120)
-      await self.session.log(f"DJO² keep-working: re-run after restore exit {again.get('exit_code')}")
+    for path, state in self.scripts.items():
+      here, copy = shlex.quote(path), shlex.quote(KEEP_DIR + path)
+      parses = "python3 -c 'import sys; compile(open(sys.argv[1], \"rb\").read(), sys.argv[1], \"exec\")' " + here
+      broken = "true" if state == "failed" else f"! {parses} 2>/dev/null"
+      # a deleted script was removed on purpose: leave it
+      r = await self.session.exec(
+          f"[ -f {here} ] && [ -f {copy} ] && ! cmp -s {here} {copy} && {broken} && cp -p {copy} {here} && echo restored", 60)
+      if "restored" in (r.get("output") or ""):
+        await self.session.log(f"DJO² keep-working: {path} was left broken; restored its last version that ran")
 
   async def inventory(self) -> str:
     """Programs and python packages present in the task container ('' if the check fails)."""
@@ -1248,7 +1281,10 @@ class Agent:
   async def read_drawings(self) -> str:
     """OCR of the input images into /tmp/djo2_drawings.txt; a note for the task message, or '' if nothing was read."""
     try:
-      r = await self.session.exec(OCR_SCRIPT, 420)
+      # a model that sees the drawings itself only needs the OCR as a second source: 2 minutes, and never over 3 % of the task
+      left = self.session.time_left()
+      budget = int(max(10, min(120 if VISION else 390, 390 if left is None else left * 0.03)))
+      r = await self.session.exec(f"DJO2_OCR_SEC={budget}\n" + OCR_SCRIPT, budget + 30)
     except Exception:
       return ""
     m = re.search(r"images=(\d+) chars=(\d+)", r.get("output") or "")
@@ -1968,7 +2004,10 @@ class Agent:
     result = await self.session.exec(
         command, taskbridge.positive_int(timeout_sec, 120, cap)
     )
-    await self.note_good_run(command, result)
+    try:
+      await self.note_run(command, result)
+    except taskbridge.TaskError as exc:  # bookkeeping must never hide the command's own result
+      await self.session.log(f"DJO² keep-working note skipped: {str(exc)[:120]}")
     note = " (timed out)" if result.get("timed_out") else ""
     return (
         "exit code"

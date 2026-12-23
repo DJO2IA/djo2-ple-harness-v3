@@ -48,6 +48,25 @@ def probe(env, model, base):
 LOCAL = os.environ.get("DJO2_LOCAL_MODEL", "")  # e.g. gpt-oss-20b served by llama.cpp on this runner (owner decision 22.12.2026, dev only)
 
 
+GEMINI = os.environ.get("DJO2_GEMINI_MODEL", "")  # e.g. gemini-4-hydrogen through Google AI Studio, limited by ci/budget_proxy.py
+
+
+def gemini_config(model):
+  """The entry's Gemini model plus the judge names of the task verifiers, all on the same Google AI Studio key. Local
+  grades are an approximation: Google's leaderboard judges with its own model."""
+  if not os.environ.get("GEMINI_API_KEY"):
+    sys.exit("GEMINI_API_KEY is missing: add it as a repository secret (Settings > Secrets and variables > Actions)")
+  # one try per call here: retries belong to the harness, and each one counts against the budget
+  p = {"model": f"gemini/{model}", "api_key": "os.environ/GEMINI_API_KEY", "timeout": 1780, "stream_timeout": 1780, "num_retries": 0}
+  return {
+      "model_list": [{"model_name": n, "litellm_params": dict(p), "model_info": {"supports_xhigh_reasoning_effort": True}}
+                     for n in (model, f"{model}-judge", "claude-opus-5-5-judge")],
+      "router_settings": {"num_retries": 0, "disable_cooldowns": True},
+      "litellm_settings": {"drop_params": True, "request_timeout": 1780, "num_retries": 0},
+      "general_settings": {"master_key": "os.environ/MODEL_PROXY_KEY"},
+  }
+
+
 def deployments():
   if LOCAL:
     # Only the model on this runner, through ci/noauth_shim.py (counts complete answers). No provider, no key, no cost.
@@ -79,6 +98,11 @@ def judge_params(name, params):
 
 
 def main(path):
+  if GEMINI:
+    with open(path, "w") as f:
+      json.dump(gemini_config(GEMINI), f, indent=1)
+    print(f"1 upstream: Google AI Studio {GEMINI} (dev measurement, limited by ci/budget_proxy.py)")
+    return
   deps = deployments()
   if not deps:
     sys.exit("zero-spend gate: no free upstream, nothing is started")

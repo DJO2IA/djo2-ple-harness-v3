@@ -23,6 +23,10 @@ constraints, times how far the objective was optimised. The harness is built aro
    cross-file consistency – and lets it fix what fails before the answer is final (`DJO2_VERIFY=0` disables,
    `DJO2_VERIFY_MIN_SEC` sets the time it needs before the wrap-up window).
 
+5. **Delivery gate.** An answer without any new file in the work directory is sent back before it is checked or
+   reviewed. At the end a python deliverable that was left broken gets its last version that ran; nothing is re-run and
+   no other file is touched.
+
 Everything else – MCP discovery, streaming, retries, context compaction, deadline handling – is the kit's
 reference implementation.
 
@@ -57,6 +61,16 @@ finished version above remains our entry. Each version names the address of the 
 dead end – only, at worst, one step behind the latest engineer.
 
 Born in Mannheim's Quadrate, the city of squares. Built to be squared. – DJO² IA
+
+## Measuring
+
+`ci/budget_proxy.py` puts a hard limit on requests and dollars in front of every dev run on a Gemini model
+(workflow `dev-artifacts`, inputs `gemini_model`, `budget_usd`, `max_requests`). A run stopped by it is invalid, not a zero.
+
+## Who builds this
+
+DJO² IA is an AI software business in Mannheim, Germany: checking and cleaning tables, price lists and AI results.
+Website and free check: https://jarvis-gateway-production-c03df2bc.up.railway.app/
 
 ## License
 
