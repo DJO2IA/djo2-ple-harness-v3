@@ -1,0 +1,32 @@
+# Keeps the dev evaluation of the entry branch going without anyone watching. Lives on main only: the entry branch's
+# hashed files stay untouched. Re-runs runner-infrastructure failures once, collects rewards, publishes STATUS.md
+# and evaluation/results.jsonl on branch autopilot/status. Never dispatches runs, never pushes to an entry branch.
+name: autopilot
+on:
+  schedule: [{ cron: "17 */2 * * *" }]
+  workflow_dispatch:
+    inputs:
+      branch: { description: "entry branch to look after", default: "entry/gemini-vision-r2" }
+permissions: { actions: write, contents: write }
+concurrency: { group: autopilot, cancel-in-progress: false }
+jobs:
+  look-after:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ inputs.branch || 'entry/gemini-vision-r2' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Re-run infrastructure failures, write STATUS.md
+        run: python3 ci/autopilot.py --repo "$GITHUB_REPOSITORY" --branch "$BRANCH"
+      - name: Collect rewards
+        run: python3 ci/collect_rewards.py --repo "$GITHUB_REPOSITORY" --runs 40 | tail -40 | tee -a STATUS.md
+      - name: Publish on autopilot/status
+        run: |
+          git config user.name "DJO2 IA"; git config user.email "s4ztz4bnf6@users.noreply.github.com"
+          git fetch -q origin autopilot/status || true
+          git checkout -q -B autopilot/status
+          git add STATUS.md evaluation/results.jsonl
+          git commit -q -m "autopilot: status $(date -u +%FT%H:%MZ)" || exit 0
+          git push -q -f origin HEAD:autopilot/status
