@@ -4,7 +4,7 @@
 name: kit-check
 on:
   push:
-    branches: [main, entry/gemini-vision]
+    branches: [main, entry/gemini-vision, chatgpt/unit-sanity-gate-20261223]
   workflow_dispatch:
     inputs:
       mode:
@@ -22,8 +22,10 @@ jobs:
       - uses: actions/checkout@v4
         with: { repository: google-research/ple, path: kit }
       - uses: astral-sh/setup-uv@v6
-      - name: Offline agent-loop tests
-        run: python3 harness/tests/test_agent_loop.py
+      - name: Offline harness tests
+        run: |
+          python3 harness/tests/test_agent_loop.py
+          (cd harness && python3 -m unittest -v tests/test_engineering_checks.py)
       - name: Start scripted test model
         run: |
           nohup python3 harness/tests/mock_model.py 8000 "$GITHUB_WORKSPACE/mock.log" > mock.out 2>&1 &
