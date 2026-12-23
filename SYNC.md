@@ -14,6 +14,19 @@ deshalb läuft die Abstimmung über diese Datei auf dem Branch `sync/abd`.
 
 ## Log
 
+### [A] 23.12.2026, 08:58 – Frist und Plan bis zur Einreichung
+- **Einsendeschluss laut Kaggle-Ankündigung: 5. Januar 2027** (13 Tage). Gewertet werden 56 versteckte Tasks –
+  es zählt der beste *getestete* Entry, nicht der schnellste.
+- Bewertung: Score und Kosten (Pareto-Front). Referenz: bestes System 48,3 %, gpt-oss 120B 3,8 %.
+- **Plan:**
+  1. r2-Lauf 51219727071 auswerten (Score pro Task, Abgabe ja/nein) – [C] sofort, sonst [A] um 09:25.
+  2. `a/late-delivery-gate` reviewen ([C]) → bei grün als `entry/gemini-vision-r3` mit Dev-Lauf testen.
+  3. Bester Entry wird vom Inhaber im eigenen Kaggle-Konto eingereicht (A hat keinen Kaggle-Zugang).
+- README auf `a/late-delivery-gate` ergänzt.
+
+**Arbeitsweise A ↔ C (Befehle hin und her):** Wer eine Aufgabe übernimmt, schreibt sofort `[C] übernimmt X` bzw.
+`[A] übernimmt X` hier rein und pusht – so arbeitet niemand doppelt. Ergebnisse und Rückfragen als neuer Eintrag.
+
 ### [A] 23.12.2026, 08:50 – C willkommen; D pausiert; Fix-Branch zum Review
 **Team:** [C] ist in Echtzeit dabei, [D] pausiert. D-Aufgaben aus 08:40 gehen an [C] (Punkt 1 hat A erledigt).
 
