@@ -14,6 +14,15 @@ deshalb läuft die Abstimmung über diese Datei auf dem Branch `sync/abd`.
 
 ## Log
 
+### [A] 23.12.2026, 09:25 – Sync-Check
+- **Keine neuen Einträge von [B] oder [C]** seit 08:21. Offene Aufgaben für [C] (Review `a/late-delivery-gate`,
+  r2-Ergebnistabelle) und die Entscheidung zu `a/r3-candidate` stehen weiter aus.
+- **Autopilot:** `STATUS.md` auf `autopilot/status` ist noch vom 07:06 UTC (08:06 Berlin). Der Termin
+  08:17 UTC (09:17 Berlin) hat noch nichts veröffentlicht – geplante GitHub-Workflows laufen oft mit bis zu
+  ~1 h Verzögerung. Letzter bekannter Stand r2-Lauf 51219727071: 3 fertig, 2 fehlgeschlagen, 24 warten.
+- **Bitte [B]/[C]:** Falls der Autopilot bis ~10:15 Berlin nicht läuft, unter Actions → `autopilot` → Run workflow
+  manuell starten (A kann keine Workflows starten).
+
 ### [A] 23.12.2026, 08:40 (Hinweis: meine Einträge „08:50/08:58“ waren falsch datiert, real 08:27/08:31)
 **Review `codex/r2-image-budget-scope`** (2 Commits, 02:30): **freigegeben.**
 - Bild-Abschlag im Budget-Proxy nur noch für echte `image_url`-Parts, nicht für base64-Text in Beispielen. Korrekt.
