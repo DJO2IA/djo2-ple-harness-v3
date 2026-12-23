@@ -84,9 +84,13 @@ jobs:
           sudo docker image prune -af >/dev/null; df -h / | tail -1
           # A local model (gpt-oss-20b: about 12 GB) plus a large task image build overran the 16 GB RAM + 2 GB swap: the runner was
           # shut down while building the solar task images (run 51219727071, two tasks, before the agent started). 16 GB more swap.
+          # The re-run (51289658263) then ran out of DISK on the solar images: swap and model files took about 30 GB of /.
+          # Both go to the second disk (/mnt) when it has room; / keeps its space for task and world images.
           if [ -n "${{ inputs.local_model }}" ]; then
-            sudo fallocate -l 16G /swap-extra && sudo chmod 600 /swap-extra && sudo mkswap /swap-extra >/dev/null && sudo swapon /swap-extra
-            free -g | tail -1
+            X=/; if mountpoint -q /mnt && [ "$(df -BG --output=avail /mnt | tail -1 | tr -dc 0-9)" -ge 40 ]; then X=/mnt; fi
+            sudo mkdir -p "$X/djo2" && sudo chown "$USER" "$X/djo2"; echo "DJO2_BIG=$X/djo2" >> "$GITHUB_ENV"
+            sudo fallocate -l 16G "$X/djo2/swap-extra" && sudo chmod 600 "$X/djo2/swap-extra" && sudo mkswap "$X/djo2/swap-extra" >/dev/null && sudo swapon "$X/djo2/swap-extra"
+            free -g | tail -1; df -h / "$X" | tail -n +2
           fi
       # Full history: the kit clones the entry repo (partial clone); from a shallow checkout that clone loops
       # ("filtering not recognized by server") until the 300 s limit – every run since 06.12. failed at build.
@@ -105,12 +109,13 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}", M: "${{ inputs.local_model }}" }
         run: |
           case "$M" in gpt-oss-20b) CTX=32768;; gemma-4-e4b) CTX=40960;; *) echo "::error::unknown local model"; exit 1;; esac
-          mkdir -p /tmp/llama /tmp/w /tmp/j
+          B=${DJO2_BIG:-/tmp}; mkdir -p /tmp/llama "$B/w" "$B/j"; [ "$B" = /tmp ] || { ln -sfn "$B/w" /tmp/w; ln -sfn "$B/j" /tmp/j; }
           for t in $(gh release list -R ggml-org/llama.cpp --limit 15 --json tagName --jq '.[].tagName'); do
             gh release download "$t" -R ggml-org/llama.cpp -p '*bin-ubuntu-x64.tar.gz' -O /tmp/l.tgz && { echo "llama.cpp $t"; break; }; done
           tar xzf /tmp/l.tgz -C /tmp/llama
           S=$(find /tmp/llama -name llama-server -type f | head -1); export LD_LIBRARY_PATH=$(dirname "$S")
-          get() { uv run --no-project --with huggingface_hub python entry/ci/pick_gguf.py "$1" "$2" 2>/tmp/hf.log | grep '\.gguf$' || { tail -5 /tmp/hf.log; exit 1; }; }
+          # three tries: one transient download failure lost roof-deck-design before the agent started (run 51219227021)
+          get() { for k in 1 2 3; do uv run --no-project --with huggingface_hub python entry/ci/pick_gguf.py "$1" "$2" 2>/tmp/hf.log | grep '\.gguf$' && return 0; tail -5 /tmp/hf.log >&2; sleep 30; done; return 1; }
           mapfile -t F < <(get "$M" /tmp/w); test -f "${F[0]}"; printf 'model file %s\n' "${F[@]}"
           sha256sum "${F[@]}" | tee /tmp/model.sha256
           nohup "$S" -m "${F[0]}" ${F[1]:+--mmproj "${F[1]}"} --jinja -t 4 -c $CTX -np 1 --port 8099 --host 127.0.0.1 > /tmp/llama.log 2>&1 &
@@ -220,6 +225,8 @@ jobs:
           if [ -f /tmp/model.sha256 ]; then echo "local model: $(cat /tmp/model.sha256)"; grep -E 'eval time' /tmp/llama.log | tail -6 || true; fi
           grep -h '^judge' /tmp/judge-front.log 2>/dev/null | tail -12 || true
           grep -m 12 'refused:' /tmp/shim.log || true
+          # the last counter line explicitly: a traceback at the time cap pushed it out of the tail (9 jobs of 51219227021 uncountable)
+          grep 'upstream calls:' /tmp/shim.log | tail -n 1 || true
           tail -n 8 /tmp/shim.log; tail -n 40 /tmp/proxy.log | sed -E 's/(Bearer|api_key)[^ ,]*/\1 ***/g' || true
       - uses: actions/upload-artifact@v4
         if: always()
