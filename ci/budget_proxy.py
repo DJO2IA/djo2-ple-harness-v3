@@ -16,7 +16,30 @@ PRICES = {"gemini-4-neon": (3.0, 15.0), "gemini-4-hydrogen": (1.5, 7.5)}
 FREE_TIER = {"gemini-4-hydrogen"}
 # A picture is billed by its tokens, not by its base64 text. Meant as an upper bound per picture; compare it with the usage of the first real call.
 IMAGE_TOKENS = 6000
-IMAGE_DATA = re.compile(rb"data:image/[a-z+.-]+;base64,[A-Za-z0-9+/=]+")
+IMAGE_DATA = re.compile(r"data:image/[a-z0-9+.-]+;base64,[A-Za-z0-9+/]+={0,2}", re.I | re.ASCII)
+
+
+def input_estimate(req, size):
+  """Discount only inline images in typed chat content, never quoted examples."""
+  messages = req.get("messages") if isinstance(req, dict) else None
+  if not isinstance(messages, list):
+    return size / 3
+  pictures = 0
+  for message in messages:
+    parts = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(parts, list):
+      continue
+    for part in parts:
+      if not isinstance(part, dict) or part.get("type") != "image_url":
+        continue
+      image = part.get("image_url")
+      url = image.get("url") if isinstance(image, dict) else None
+      if isinstance(url, str) and IMAGE_DATA.fullmatch(url):
+        size -= len(url)
+        pictures += 1
+  return size / 3 + pictures * IMAGE_TOKENS
+
+
 DEAD_FILE = os.environ.get("SHIM_DEAD_FILE", "/tmp/shim.dead")
 
 
@@ -37,13 +60,13 @@ class Budget:
 
   def admit(self, body):
     """Seconds to wait and the amount held for this call, or None if it is refused."""
+    req = None
     try:
       req = json.loads(body)
       out = int(req.get("max_completion_tokens") or req.get("max_tokens") or 65536)
     except (ValueError, TypeError, AttributeError):
       out = 65536
-    text, pictures = IMAGE_DATA.subn(b"", body)
-    worst = self.cost(len(text) / 3 + pictures * IMAGE_TOKENS, out)  # at least 3 bytes of JSON per token
+    worst = self.cost(input_estimate(req, len(body)), out)
     with self.lock:
       why = None
       if self.sent >= self.requests:
