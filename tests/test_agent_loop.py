@@ -145,9 +145,9 @@ class AgentLoop(unittest.TestCase):
     self.assertIn("/tmp/djo2_ledger.md", s.VERIFY_PROMPT)
     s.SYSTEM.format(workdir="/app", mcp="none", minutes=60, images="")  # placeholders intact
 
-  def _gate(self, s, script, written, stub=""):
+  def _gate(self, s, script, written, stub="", left=3600):
     """Runs the loop with a container whose find reports `written` files (list per call)."""
-    agent = s.Agent(Session(3600)); calls = []
+    agent = s.Agent(Session(left)); calls = []
     async def ex(cmd, t=120):
       calls.append(cmd)
       if cmd.startswith("touch"): return {"exit_code": 0, "output": ""}
@@ -179,6 +179,19 @@ class AgentLoop(unittest.TestCase):
     self.assertEqual(out, "c"); self.assertEqual(agent.delivery_nudges, 2)
     agent, out, _ = self._gate(s, [reply(s, "done")], ["./report.md"])
     self.assertEqual(out, "done"); self.assertEqual(agent.delivery_nudges, 0)
+
+  def test_delivery_gate_still_runs_when_verification_no_longer_fits(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    script = [reply(s, "I was unable to generate the required files."),
+              reply(s, calls=[("write_file", '{"path":"output/submission.zip","content":"x"}')]), reply(s, "done")]
+    agent, out, _ = self._gate(s, script, ["", "./output/submission.zip"], left=500)
+    self.assertFalse(agent.time_for_verification()); self.assertTrue(agent.time_to_deliver())
+    self.assertEqual(out, "done"); self.assertEqual(agent.delivery_nudges, 1); self.assertEqual(script, [])
+
+  def test_delivery_gate_stays_out_of_the_wrap_up_window(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    agent, out, _ = self._gate(s, [reply(s, "sorry")], [""], left=100)
+    self.assertFalse(agent.time_to_deliver()); self.assertEqual(out, "sorry"); self.assertEqual(agent.delivery_nudges, 0)
 
   def test_container_inventory_reaches_the_task_message(self):
     s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")

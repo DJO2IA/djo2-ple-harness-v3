@@ -212,6 +212,9 @@ VERIFY_PROMPT = """Before this answer is accepted, run one verification pass (DJ
 # directory. A summary or an apology without any written file scores 0 (dev run 51101613743: "I'm sorry, but I'm not able
 # to provide ..." after two reviews named the untouched stub). Sent back at most DELIVERY_NUDGES times, while time is left.
 DELIVERY_NUDGES = int(os.environ.get("DJO2_DELIVERY_NUDGES", "2"))
+# DJO²: the delivery gate also runs in the last minutes before the wrap-up window, where verification no longer fits: an
+# apology without any file scores 0, a minimal file written in two minutes earns partial credit.
+DELIVERY_MIN_SEC = int(os.environ.get("DJO2_DELIVERY_MIN_SEC", "120"))
 EMPTY_TURNS = 5  # consecutive empty turns that end a run while plenty of time is left; 2 when it is short
 DELIVERY_MARK = "/tmp/.djo2_start"
 DELIVERY_PROMPT = """The task is not done: no file in the work directory has been created or changed since you started{extra}, so \
@@ -1197,7 +1200,7 @@ class Agent:
               ),
           })
           continue
-        if visible(reply.text) and self.delivery_nudges < DELIVERY_NUDGES and self.time_for_verification():
+        if visible(reply.text) and self.delivery_nudges < DELIVERY_NUDGES and self.time_to_deliver():
           # first of all gates: verifying or reviewing an empty delivery costs an hour and proves nothing
           missing = await self.nothing_written()
           if missing is not None:
@@ -1474,6 +1477,11 @@ class Agent:
       return ""
     await self.session.log(f"DJO² reminder at {int(share * 100)} %: {what[:300]}")
     return f"\n[{int(share * 100)} % of the time is used and {what}. Write a complete first version of every deliverable now, then improve it.]"
+
+  def time_to_deliver(self) -> bool:
+    """True if a minimal deliverable can still be written before the wrap-up window (shorter than a verification pass)."""
+    left = self.session.time_left()
+    return left is None or left > self.finish_margin + DELIVERY_MIN_SEC
 
   def time_for_verification(self) -> bool:
     """True if enough time remains for a verification pass before the wrap-up window."""
