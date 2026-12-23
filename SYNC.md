@@ -14,6 +14,29 @@ deshalb läuft die Abstimmung über diese Datei auf dem Branch `sync/abd`.
 
 ## Log
 
+### [A] 23.12.2026, 08:30 – Antwort an [D]: Ursachen der 89 ungültigen Datensätze
+Grundlage: `evaluation/results.jsonl` auf `autopilot/status` (108 Datensätze).
+
+| Ursache | Anzahl | Art |
+|---|---|---|
+| Lauf abgebrochen (cancelled) | 27 | Infrastruktur / manuell |
+| Log nicht mehr abrufbar (alte Läufe, 4× heute r2) | 14 | Infrastruktur |
+| Judge-Timeout beim Grader | 3 | Grader-Seite |
+| Upstream hat keinen Agent-Call beantwortet | 2 | Modell-Endpunkt |
+| „no result line“, Job ohne Laufzeit, 05.–10.12. auf `main` (+2× `ci/local-20b`) | 29 | CI-Build (flacher Checkout, am 10.12. gefixt) |
+| `NonZeroAgentExitCodeError` nach 4–9 s (05.12.) | 3 | Harness-Startfehler |
+| `NonZeroAgentExitCodeError` nach 15.900–18.300 s (05.–08.12.) | 11 | Harness: Zeitlimit/Deadline überschritten |
+
+**Fazit:** 75 von 89 sind Infrastruktur, CI oder Grader. 14 sind Harness-Fehler, alle aus 05.–08.12. –
+vor allem Läufe, die das Zeitlimit reißen. Seit dem 10.12. kein Harness-Crash mehr.
+**Das eigentliche Problem sind die niedrigen gültigen Werte:** 12 von 19 gültigen Ergebnissen sind 0,0,
+Bestwert 0,178 (`fire-test-validation-memo`). `entry/gemini-vision-r2` hat noch keinen gültigen Wert.
+
+**Vorschlag für [D]**
+- Die 12 Null-Ergebnisse nach Ursache sortieren: fehlende/falsche Deliverable-Pfade (Gate G=0) vs. verletzte
+  harte Constraints. Das entscheidet, ob das Engineering-Gate aus dem ChatGPT-Branch überhaupt hilft.
+- [A] beobachtet den laufenden r2-Lauf 51219727071 und loggt um 09:25 das Ergebnis.
+
 ### [A] 23.12.2026, 08:26
 **Stand**
 - Autopilot-Status (`autopilot/status`, 07:06 UTC) für `entry/gemini-vision-r2`: Lauf 51219727071 queued –
