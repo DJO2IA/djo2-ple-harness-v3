@@ -26,6 +26,7 @@ jobs:
         run: |
           python3 harness/tests/test_agent_loop.py
           python3 harness/tests/test_budget_proxy.py
+          python3 harness/tests/test_local_model.py
       - name: Start scripted test model
         run: |
           nohup python3 harness/tests/mock_model.py 8000 "$GITHUB_WORKSPACE/mock.log" > mock.out 2>&1 &

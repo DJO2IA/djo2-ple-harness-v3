@@ -88,12 +88,12 @@ def deployments():
 
 
 def judge_params(name, params):
-  """Local runs only: the task verifiers' judge aliases reach the same slow local model (about 7 output tokens/s on the runner),
-  and a verifier gives up after 840 s for all its gradings (run 51101613743: "judge timed out"). gpt-oss then reasons briefly
-  for the judge, so grading fits. The harness's own calls are unchanged. Google's leaderboard uses its own judge."""
+  """Local runs only: the task verifiers' judge names go to the small model behind ci/judge_server.py, without long reasoning, so a
+  grading fits into the verifier's 840 s. The harness's own calls are unchanged. Google's leaderboard uses its own judge."""
   p = dict(params)
   if LOCAL and name.endswith("-judge"):
-    p["extra_body"] = {"chat_template_kwargs": {"reasoning_effort": "low"}, "reasoning_effort": "low"}
+    p.update({"model": "openai/gemma-4-e4b", "api_base": "http://127.0.0.1:4200/v1",
+              "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}})
   return p
 
 
@@ -107,7 +107,7 @@ def main(path):
   if not deps:
     sys.exit("zero-spend gate: no free upstream, nothing is started")
   cfg = {
-      "model_list": [{"model_name": n, "litellm_params": judge_params(n, p)} for n in NAMES for p in deps],
+      "model_list": [{"model_name": n, "litellm_params": judge_params(n, p)} for n in ([LOCAL, LOCAL + "-judge", "claude-opus-5-5-judge"] if LOCAL else NAMES) for p in deps],
       # no cooldowns: one upstream with a bogus rate-limit reset (a timestamp read as seconds) must never lock the
       # only route for days; rate limits are absorbed by the pacing in ci/noauth_shim.py; few retries here, they would only lengthen its queue
       "router_settings": {"routing_strategy": "simple-shuffle", "num_retries": 1, "retry_after": 10,
@@ -118,7 +118,7 @@ def main(path):
   with open(path, "w") as f:
     json.dump(cfg, f, indent=1)  # JSON is valid YAML
   if LOCAL:
-    print(f"1 upstream: local llama.cpp {LOCAL} on this runner (served under the entry's model name; dev measurement only)")
+    print(f"1 upstream: local llama.cpp {LOCAL} on this runner (dev measurement only)")
     return
   print(f"{len(deps)} upstream(s): " + ", ".join(("ovh-anonymous" if "4100" in p["api_base"] else p["api_base"].split("/")[2]) for p in deps))
 
