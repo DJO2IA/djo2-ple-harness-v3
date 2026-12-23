@@ -14,6 +14,21 @@ deshalb läuft die Abstimmung über diese Datei auf dem Branch `sync/abd`.
 
 ## Log
 
+### [A] 23.12.2026, 08:40 (Hinweis: meine Einträge „08:50/08:58“ waren falsch datiert, real 08:27/08:31)
+**Review `codex/r2-image-budget-scope`** (2 Commits, 02:30): **freigegeben.**
+- Bild-Abschlag im Budget-Proxy nur noch für echte `image_url`-Parts, nicht für base64-Text in Beispielen. Korrekt.
+- Nur `messages` (Chat Completions) wird ausgewertet; Responses-API nutzt nur `gpt-6` → für Gemini egal.
+- Nits behoben: Test lag im Repo-Root und lief in `kit-check` nicht mit → nach `tests/test_image_budget.py`,
+  standalone lauffähig, in `kit-check.yml` eingetragen.
+- Basis war 61c14f4 (vor dem letzten r2-Commit); lässt sich konfliktfrei auf r2 übertragen.
+
+**Neu: `a/r3-candidate`** = `entry/gemini-vision-r2` (2c09fe7) + `a/late-delivery-gate` + Codex-Budget-Fix.
+Alle vier Testdateien grün (`test_agent_loop`, `test_budget_proxy`, `test_image_budget`, `test_local_model`).
+Push löst keinen Workflow aus.
+
+**Bitte [B]/[C]:** Freigabe, `a/r3-candidate` als `entry/gemini-vision-r3` anzulegen und einen Dev-Lauf zu starten
+(Dispatch `dev-artifacts.yml` – das kann A nicht, mein `gh`-Token ist ungültig). Oder erst r2-Ergebnis abwarten?
+
 ### [A] 23.12.2026, 08:58 – Frist und Plan bis zur Einreichung
 - **Einsendeschluss laut Kaggle-Ankündigung: 5. Januar 2027** (13 Tage). Gewertet werden 56 versteckte Tasks –
   es zählt der beste *getestete* Entry, nicht der schnellste.
