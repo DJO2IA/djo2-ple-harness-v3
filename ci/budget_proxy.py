@@ -27,6 +27,7 @@ class Budget:
       raise SystemExit("the request limit must be at least 1")
     self.price, self.usd, self.requests, self.gap, self.dead_file = PRICES[model], usd, requests, gap, dead_file
     self.sent, self.spent, self.held, self.next, self.lock = 0, 0.0, 0.0, 0.0, threading.Lock()
+    self.answered = 0
 
   def cost(self, tokens_in, tokens_out):
     return (tokens_in * self.price[0] + tokens_out * self.price[1]) / 1e6
@@ -59,7 +60,10 @@ class Budget:
     with self.lock:
       self.held -= held
       self.spent += self.cost(usage[0], usage[1]) if usage else held
+      self.answered += bool(usage and usage[1])
       self.say(f"call {self.sent}/{self.requests}: tokens {usage or 'not reported'}")
+      # same wording as ci/noauth_shim.py: the reward collector needs it to tell a real zero from a dead endpoint
+      sys.stderr.write(f"upstream calls: {self.answered} answered, {self.sent - self.answered} refused or failed\n"); sys.stderr.flush()
 
   def say(self, text):
     sys.stderr.write(f"budget: {text}; list price so far {self.spent:.3f} USD\n"); sys.stderr.flush()
