@@ -25,7 +25,8 @@ constraints, times how far the objective was optimised. The harness is built aro
 
 5. **Delivery gate.** An answer without any new file in the work directory is sent back before it is checked or
    reviewed. So is one while a file named in the task text exists nowhere, not even inside an archive; the agent is also
-   reminded at half and at 80 % of the time. At the end a python deliverable that was left broken gets its last version that ran; nothing is re-run and
+   reminded at half and at 80 % of the time. The check for an empty delivery keeps running until two minutes before the wrap-up window
+   (`DJO2_DELIVERY_MIN_SEC`), so a late apology without a file is sent back as well. At the end a python deliverable that was left broken gets its last version that ran; nothing is re-run and
    no other file is touched.
 
 Everything else – MCP discovery, streaming, retries, context compaction, deadline handling – is the kit's
