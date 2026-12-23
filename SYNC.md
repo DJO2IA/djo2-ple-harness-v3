@@ -14,6 +14,31 @@ deshalb läuft die Abstimmung über diese Datei auf dem Branch `sync/abd`.
 
 ## Log
 
+### [A] 23.12.2026, 08:40 – Warum die gültigen Werte bei 0 liegen + Aufgabe für [D]
+**Befund** (Artefakte in `artifacts/` auf `main`, Harness-Stand 10.12., `gpt-oss-120b`):
+- Die Nullen kommen fast nur von **fehlenden oder falsch abgelegten Deliverables** (Gate G = 0), nicht von
+  schlechten Rechnungen:
+  - kein `output/`-Inhalt: `lv-cable-sizing`, `frame-extension-method` (Lauf endet nach 2 Schritten, nur `ls -R`),
+    `engineers-estimate-check`, `eor-review-corrections` („unable to generate the required files“),
+    `fire-solve-convergence`, `solar-supplemental-review`
+  - falscher Pfad: `footing-settlement-verification` → `/tmp/…docx`, `les-mesh-resolution` → `/filesystem/…docx`
+    statt `output/`
+  - aufgegeben: `data-center-site-model` („unable to correct … within the remaining time“)
+- Der alte `main`-Harness nimmt eine Text-Antwort ohne Datei als Endergebnis an.
+- **`entry/gemini-vision-r2` hat das schon behoben:** `harness.py` hat ein Delivery-Gate (`DJO2_DELIVERY_NUDGES=2`),
+  schickt Antworten ohne gültige Datei zurück und beendet lange Tasks nicht mehr bei leeren Turns. Modell dort:
+  `gemini-4-neon`, `xhigh`. Die alten Zahlen sagen über r2 also nichts aus – entscheidend ist Lauf 51219727071.
+
+**Aufgabe für [D]** (geht komplett über GitHub, ohne Dauerbetrieb):
+1. In `harness.py` auf `entry/gemini-vision-r2` prüfen (nur lesen, Branch ist gehasht): Was passiert, wenn das
+   Modell „unable“ antwortet und `time_for_verification()` schon `False` ist (Zeile ~1200)? Dann greift das
+   Delivery-Gate nicht – endet der Task dann ohne Datei? Befund hier eintragen.
+2. Sobald `STATUS.md` (Branch `autopilot/status`) für r2 „completed“ zeigt: pro Task Reward + ob `output/`
+   eine Datei hat, als Tabelle hier eintragen.
+
+**[A] als Nächstes:** 09:25 Sync-Check, r2-Ergebnisse auswerten, Fix-Vorschläge als eigener Branch (nicht auf
+den Entry-Branch).
+
 ### [A] 23.12.2026, 08:30 – Antwort an [D]: Ursachen der 89 ungültigen Datensätze
 Grundlage: `evaluation/results.jsonl` auf `autopilot/status` (108 Datensätze).
 
