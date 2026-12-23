@@ -220,6 +220,29 @@ every required deliverable now, at the exact path and in the requested format (r
 open it to prove it works, then improve it in the time left. Answer with the summary only after the files exist."""
 
 
+# DJO² named files: most tasks grade files whose names stand in the task text (often one archive). Before an answer is final, the harness
+# looks for every name itself: in the work directory, in the folders the task names and inside archives. A name that exists nowhere is
+# reported once; the model creates the file or says why none is needed. Halfway and at 80 % of the time the agent hears what is still missing.
+NAMED_FILE = re.compile(
+    r"(?<![\w./:@*<>{}-])((?:/|\./)?(?:[\w-]+/)*[\w-][\w.-]*\.(?:zip|docx|xlsx|xlsm|pptx|pdf|csv|json|md|txt|ifc|dxf|dwg|py|png|svg|html|ya?ml|xml|inp|step|stl))(?![\w/*<>{}-])",
+    re.I)
+MAX_NAMED = 40
+NAMED_PROMPT = """The task text names these files, but no file of that name exists in the work directory, in the folders the task names or inside \
+an archive there: {missing}. Read the task again for each one. If it is a deliverable, or belongs into one (an archive, for example), create \
+it now under exactly that name and path and check that it opens. If it is only an example or optional, say so in one line of your final \
+answer. Then answer again with the summary."""
+NAMED_SCRIPT = r"""
+roots="$1"; shift
+inside=$(find $roots -xdev -type f -name '*.zip' -size -200M 2>/dev/null | head -20 | while read -r z; do unzip -Z1 "$z" 2>/dev/null || python3 -m zipfile -l "$z" 2>/dev/null | awk 'NR>1{print $1}'; done | sed 's|.*/||')
+for n in "$@"; do
+  [ -n "$(find $roots -xdev \( -name node_modules -o -name .git \) -prune -o -iname "$n" -print -quit 2>/dev/null)" ] && continue
+  printf '%s\n' "$inside" | grep -qixF -- "$n" && continue
+  printf 'MISSING %s\n' "$n"
+done; echo CHECKED
+"""
+REMIND_AT = (0.5, 0.8)  # share of the time used
+
+
 # DJO²: what the task container offers, measured once at the start and given to the model with the task, so it uses
 # real tools (OCR, IFC, solvers) instead of guessing whether they exist. Read-only, 30 s cap, failure is silent.
 INVENTORY_SCRIPT = r"""
@@ -1019,6 +1042,9 @@ class Agent:
     self.images_ok = VISION  # False once the endpoint refuses images
     self.image_refusals = 0  # refusals since the endpoint last accepted a request with a picture
     self.delivery_nudges = 0  # answers sent back because nothing was written
+    self.named_reported: set[str] = set()  # named files the model has already been asked about
+    self.reminders = list(REMIND_AT)
+    self.time_total: float | None = None
     self.scripts: dict[str, str] = {}  # python scripts in the work directory that ran once -> ok | failed | unknown
     self.context_window: int | None = None  # learned from a context-full error
     self.max_output = self.output_ceiling  # the limit the last call asked for
@@ -1054,6 +1080,7 @@ class Agent:
         if left is None
         else min(FINISH_MARGIN_SEC, max(left, 0) / 4)
     )
+    self.time_total = left
     self.messages = [
         {
             "role": "system",
@@ -1120,6 +1147,13 @@ class Agent:
             await self.session.log(f"DJO² delivery gate {self.delivery_nudges}: nothing written yet")
             self.messages.append({"role": "user", "content": DELIVERY_PROMPT.format(extra=missing)})
             continue
+        if visible(reply.text) and self.time_for_verification():
+          new = [n for n in await self.missing_named_files() if n not in self.named_reported]
+          if new:
+            self.named_reported.update(new)
+            await self.session.log(f"DJO² named files: {len(new)} not found: {', '.join(new)[:300]}")
+            self.messages.append({"role": "user", "content": NAMED_PROMPT.format(missing=", ".join(new))})
+            continue
         if visible(reply.text) and not self.verified and self.time_for_verification():
           # DJO² gate: one verification pass against the requirements ledger before the answer is final
           self.verified = True
@@ -1177,7 +1211,7 @@ class Agent:
         )
       left = self.session.time_left()
       if left is not None:
-        self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
+        self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]" + await self.reminder(left)
       self.send_images()
       if self.prompt_tokens > self.compact_at():
         await self.compact()
@@ -1328,6 +1362,42 @@ class Agent:
     stub = await self.session.exec("grep -rIl -m1 -i 'stub' --include='*.py' . 2>/dev/null | head -3", 30)
     names = (stub.get("output") or "").split()
     return f" ({', '.join(names)} is still the stub)" if names else ""
+
+  async def missing_named_files(self) -> list[str]:
+    """File names from the task text that exist nowhere in the places the task names. [] if the check cannot run."""
+    paths = list(dict.fromkeys(NAMED_FILE.findall(self.session.instruction)))
+    names: dict[str, str] = {}  # one entry per name, shown as first written
+    for p in paths:
+      names.setdefault(posixpath.basename(p), p)
+    if not names or len(names) > MAX_NAMED:
+      return []
+    # the work directory and the top folder of every absolute path in the task, never the whole system
+    roots = {self.session.workdir} | {"/" + p.split("/")[1] for p in paths if p.startswith("/") and p.count("/") > 1}
+    roots -= {"/", "/proc", "/sys", "/dev", "/usr", "/etc", "/lib", "/bin", "/root", "/tmp"} - {self.session.workdir}
+    command = " ".join(shlex.quote(a) for a in ("bash", "-c", NAMED_SCRIPT, "djo2", " ".join(sorted(roots)), *names))
+    try:
+      r = await self.session.exec(command, 60)
+    except Exception:
+      return []
+    out = (r.get("output") or "").splitlines()
+    if r.get("exit_code") != 0 or "CHECKED" not in out:
+      return []
+    return [names[n] for n in (line[8:] for line in out if line.startswith("MISSING ")) if n in names]
+
+  async def reminder(self, left: float) -> str:
+    """A note for the model when half and 80 % of the time are used and files the task names do not exist yet."""
+    if not self.time_total or not self.reminders or left > self.time_total * (1 - self.reminders[0]):
+      return ""
+    while self.reminders and left <= self.time_total * (1 - self.reminders[0]):
+      share = self.reminders.pop(0)
+    missing = await self.missing_named_files()
+    what = f"these files named in the task do not exist yet: {', '.join(missing)}" if missing else ""
+    if not what and await self.nothing_written() is not None:
+      what = "nothing has been written in the work directory yet"
+    if not what:
+      return ""
+    await self.session.log(f"DJO² reminder at {int(share * 100)} %: {what[:300]}")
+    return f"\n[{int(share * 100)} % of the time is used and {what}. Write a complete first version of every deliverable now, then improve it.]"
 
   def time_for_verification(self) -> bool:
     """True if enough time remains for a verification pass before the wrap-up window."""

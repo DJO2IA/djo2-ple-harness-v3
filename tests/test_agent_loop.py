@@ -251,6 +251,45 @@ class AgentLoop(unittest.TestCase):
     put("a.py", "print(\n"); asyncio.run(agent.keep_working_version())  # the repair does not parse
     self.assertEqual(get("a.py"), "print(1)\n")
 
+  def test_named_files_are_read_from_the_task_text(self):
+    s = load()
+    text = ("Write /filesystem/x__blind/output/submission.zip with `calc_book.xlsx`, wire_schedule.csv and design_basis.md. Inputs: docs/spec.pdf. "
+            "Name it <project>.docx or *.csv, see https://example.org/a.pdf, mail me@x.json, version 1.2, e.g. Revit. Final: output/model.ifc.")
+    self.assertEqual(s.NAMED_FILE.findall(text), ["/filesystem/x__blind/output/submission.zip", "calc_book.xlsx", "wire_schedule.csv", "design_basis.md", "docs/spec.pdf", "output/model.ifc"])
+
+  def test_missing_named_files_looks_everywhere_the_task_points_and_into_archives(self):
+    import zipfile
+    s = load(); agent, put, get = self._box(s); d = agent.session.workdir
+    agent.session.instruction = "Deliver output/submission.zip holding calc.xlsx and note.md; use in/plan.pdf; also report.docx"
+    put("in/plan.pdf", "x"); put("output/x", "")
+    with zipfile.ZipFile(d + "/output/submission.zip", "w") as z: z.writestr("inner/calc.xlsx", "x")
+    self.assertEqual(asyncio.run(agent.missing_named_files()), ["note.md", "report.docx"])
+    async def broken(cmd, t=120): return {"exit_code": 127, "output": ""}
+    agent.session.exec = broken; self.assertEqual(asyncio.run(agent.missing_named_files()), [])
+
+  def test_missing_named_file_is_asked_for_once(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    agent, seen = s.Agent(Session(3600)), []
+    script = [reply(s, "done"), reply(s, "done, b.md is only an example")]
+    async def connect_mcp(): return "none"
+    async def complete(**kw): return script.pop(0)
+    async def nothing(): return None
+    async def missing(): return ["b.md"]
+    agent.connect_mcp, agent.complete, agent.nothing_written, agent.missing_named_files = connect_mcp, complete, nothing, missing
+    self.assertEqual(asyncio.run(agent.run()), "done, b.md is only an example")
+    self.assertEqual(sum("exists in the work directory" in str(m["content"]) for m in agent.messages), 1)
+
+  def test_reminder_comes_at_half_and_80_percent_only_while_something_is_missing(self):
+    s = load(); agent = s.Agent(Session(1)); agent.time_total = 1000; state = {"missing": ["out.zip"]}
+    async def missing(): return state["missing"]
+    async def nothing(): return None
+    agent.missing_named_files, agent.nothing_written = missing, nothing
+    async def go():
+      return [await agent.reminder(t) for t in (900, 499, 450, 199, 100)]
+    out = asyncio.run(go())
+    self.assertEqual([bool(x) for x in out], [False, True, False, True, False]); self.assertIn("50 %", out[1]); self.assertIn("out.zip", out[3])
+    agent.reminders = [0.5]; state["missing"] = []; self.assertEqual(asyncio.run(agent.reminder(10)), "")
+
   def test_keep_working_command_pattern(self):
     s = load()
     for c in ["python3 output/solution.py output/model.ifc", "cd /app/files/x && python3 make_report.py"]:
