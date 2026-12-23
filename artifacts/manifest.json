@@ -1,33 +1,141 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-22T15:26:33Z",
+  "created": "2026-12-23T15:06:15Z",
   "harness": {
     "name": "djo2-ple-harness",
-    "model_api": "google-cloud/gpt-oss-120b",
-    "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
+    "model_api": "openai-compatible/gpt-oss-20b",
+    "tree": "aef7a4087cfa517f1313b0a4a8e230db557c784fe5f8891bcd7ffa3cfd3bff9a",
     "files": {
-      ".github/workflows/dev-artifacts.yml": "100644 691d4b04d5bd76589c95e338e1a4010767aac69e",
-      ".github/workflows/kit-check.yml": "100644 5281d5dbaba2d50c29711e4d1cc99c17e14a8f54",
+      ".github/workflows/dev-artifacts.yml": "100644 7249d19a62f6700b44fdbcf86c71b9f89a28777b",
+      ".github/workflows/kit-check.yml": "100644 f9bf525ae26dc8518925b24d01c530f4414d92ef",
       ".github/workflows/model-probe.yml": "100644 aea2569f2cf7ebad38c217f7e5cd51fec1b4a816",
       ".gitignore": "100644 e2cc6c815ad90f4ae61ca39318e41671139b494c",
       "LICENSE": "100644 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
-      "NOTICE": "100644 fc8a355b62f52a793a5318551032201d3d1da27c",
-      "README.md": "100644 7154260ded7f02ebfdcfbb0f4daccaa528e4b808",
-      "ci/noauth_shim.py": "100644 d2a057ea520059031dc9c61dda17dfc88f7bceec",
-      "ci/proxy_config.py": "100644 8ef34545163cb3a0eb8f2c6eeff3a10408f08f4f",
+      "NOTICE": "100644 c417002f0a6b0b8d357f507fa9e5c09510686c12",
+      "README.md": "100644 30100fd6393722a4034a420a33d8199250584be4",
+      "ci/budget_proxy.py": "100644 be89c6a69a1173ac03a17166bf89f135a1256a25",
+      "ci/judge_server.py": "100644 e2939e76d63a62612e6e49330d187861b7a81517",
+      "ci/noauth_shim.py": "100644 5a1cf80c98ef6d8386b0f8dcd677ab56c5086d98",
+      "ci/pick_gguf.py": "100644 3706617cfaa69c5afe5ab6d7932d3b648b885383",
+      "ci/proxy_config.py": "100644 88a849a79eb98eddb2e74778c01f96d9dddff209",
       "ci/sanitize_proxy.py": "100644 143b2c28ad5d1c2e90b5566b75c3685b45c85386",
+      "harness.py": "100644 465baedbef4deeca8552cefea357c7b274a80d55",
       "requirements.txt": "100644 13ba6dbe5a230d71da63dd42ee49e86f580056dc",
-      "serve.py": "100644 9079d1dcecfe44aea418bc122357f19d62f4d67f",
-      "submission.yaml": "100644 4f6829c9ce541920ae9060b4bc285bfa392c34e6",
-      "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
+      "serve.py": "100644 ad81a0d35bd84dd9ee7105a081f5fff225a06729",
+      "submission.yaml": "100644 190699bddff4064e846a5296d6d6d9a850c08ebd",
+      "taskbridge.py": "100644 d6a84c5b17e7e7e8595ad95e43ceef7f6317a8dd",
       "tests/mock_model.py": "100644 3946cfd743e337ea85334390993240c9e71b850d",
-      "tests/test_agent_loop.py": "100644 ae98a510d50813b1fed7264c28213922546e7b70"
+      "tests/test_agent_loop.py": "100644 d4a287803aa8feb7efde9b9a1dd6301fc874f002",
+      "tests/test_budget_proxy.py": "100644 22d7ddf304d75045f50a4fb9cb699d722ea3c77a",
+      "tests/test_local_model.py": "100644 3fba438fd17cdfb0eb61a3d7946ea8d24f68b885"
     },
-    "commit": "f7fe4593fe9c7836eee4240dee5c18faab241bf3",
+    "commit": "24014800558185879a7be0a8de22db487965b566",
     "dirty": false
   },
   "tasks": {
+    "cooling-water-flush-plan": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "cooling-water-flush-plan__sMRXrS4",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "aef7a4087cfa517f1313b0a4a8e230db557c784fe5f8891bcd7ffa3cfd3bff9a",
+      "files": {},
+      "final_message": "38a58e22df72742015c7b75b537c55a4aadcf35c",
+      "deleted": [],
+      "skipped": []
+    },
+    "data-hall-device-takeoff": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "data-hall-device-takeoff__jF2kKuS",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "aef7a4087cfa517f1313b0a4a8e230db557c784fe5f8891bcd7ffa3cfd3bff9a",
+      "files": {},
+      "final_message": "044c7503f14e048bd32999fc1dec9a8193f49270",
+      "deleted": [],
+      "skipped": []
+    },
+    "division-26-specifications": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "division-26-specifications__5L3FHKn",
+      "ended": "harness: NonZeroAgentExitCodeError",
+      "reward": 0.0,
+      "tree": "aef7a4087cfa517f1313b0a4a8e230db557c784fe5f8891bcd7ffa3cfd3bff9a",
+      "files": {},
+      "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "deleted": [],
+      "skipped": []
+    },
+    "emergency-spillway-check": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "emergency-spillway-check__H43ADnG",
+      "ended": "ok",
+      "reward": 0.216216,
+      "tree": "aef7a4087cfa517f1313b0a4a8e230db557c784fe5f8891bcd7ffa3cfd3bff9a",
+      "files": {
+        "filesystem/Memo_to_Callaway_Spillway_2026-10-31.docx": "2508241a1006cbaf3d1da0f9e210a32ff99991a6"
+      },
+      "final_message": "19b9a416f9ca97f162e9c67d990c641b3aa9f7d6",
+      "deleted": [],
+      "skipped": []
+    },
+    "heat-rejection-life-cycle-cost": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "heat-rejection-life-cycle-cost__4hRbtA7",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "aef7a4087cfa517f1313b0a4a8e230db557c784fe5f8891bcd7ffa3cfd3bff9a",
+      "files": {},
+      "final_message": "e6eb8cb2ff7fa5cccc6d9be836451a5847b94704",
+      "deleted": [],
+      "skipped": []
+    },
+    "mv-conveyance-study": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "mv-conveyance-study__oWGuhGg",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "aef7a4087cfa517f1313b0a4a8e230db557c784fe5f8891bcd7ffa3cfd3bff9a",
+      "files": {
+        "filesystem/final_batch4__electrical_task12_conveyance_study__blind/output/submission.zip": "dba59c9699fa11256288ad723f5f2260602c8dd8"
+      },
+      "final_message": "70b32e0712cc194442458d0fb4453cc20b58e61d",
+      "deleted": [],
+      "skipped": []
+    },
+    "roof-deck-design": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "roof-deck-design__7cM57Bo",
+      "ended": "ok",
+      "reward": 0.028571,
+      "tree": "aef7a4087cfa517f1313b0a4a8e230db557c784fe5f8891bcd7ffa3cfd3bff9a",
+      "files": {
+        "filesystem/final_batch4__structural_task7_roof_deck_design__blind/output/submission.zip": "42adad91d712675250bf840b39262c3a1979f00b"
+      },
+      "final_message": "e6eb8cb2ff7fa5cccc6d9be836451a5847b94704",
+      "deleted": [],
+      "skipped": []
+    },
+    "seismic-diaphragm-shear": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "run": "run",
+      "trial": "seismic-diaphragm-shear__SQYhTD7",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "aef7a4087cfa517f1313b0a4a8e230db557c784fe5f8891bcd7ffa3cfd3bff9a",
+      "files": {},
+      "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "deleted": [],
+      "skipped": []
+    },
     "data-center-site-model": {
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "run",
@@ -212,12 +320,12 @@
       "skipped": []
     },
     "solar-witness-test-package": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "run",
       "trial": "solar-witness-test-package__k7X7JBN",
       "ended": "harness: NonZeroAgentExitCodeError",
       "reward": 0.0,
       "tree": "79d39bb59ccb0353c8ab6f5fd8545c8c43b93c3b870415c9f20b74f5a99a33bb",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "app/tools/.apps_data/mysql/database_dump.sql": "3e8a7c3735030ebd419484d07f5a2f205914f53a",
         "app/tools/.apps_data/nextcloud_browser/database_dump.sql": "02b5bba9b6f2a0d04635197f940bc4d945ddf214",
@@ -438,6 +546,20 @@
         "app/tools/.apps_data/wiki_js/wiki_dump.sql": "49ece475f933934fd89ba45330d33a4d8f1e2adf"
       },
       "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "deleted": [],
+      "skipped": []
+    },
+    "wind-diaphragm-shear": {
+      "run": "run",
+      "trial": "wind-diaphragm-shear__mb3P4aC",
+      "ended": "ok",
+      "reward": 0.0,
+      "tree": "aef7a4087cfa517f1313b0a4a8e230db557c784fe5f8891bcd7ffa3cfd3bff9a",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "84fe1b98c1fc95c0ce73192a44c4310fda932bd4"
+      },
+      "final_message": "2e4e5efe8aea7275b2db02eec36317a7e280f6ec",
       "deleted": [],
       "skipped": []
     }
