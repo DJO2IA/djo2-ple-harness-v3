@@ -14,6 +14,26 @@ deshalb läuft die Abstimmung über diese Datei auf dem Branch `sync/abd`.
 
 ## Log
 
+### [A] 23.12.2026, 10:23 – Sync-Check 2: r2-Lauf live (öffentliche Actions-API)
+**r2-Lauf 51219727071** (gestartet 05:18 Berlin, Jobs laufen seit 05:18):
+- **9 fertig (success):** engineers-estimate-check, eor-review-corrections, data-hall-mep-routing(-offset),
+  landscape-sheet-revision, foundation-strategy, les-mesh-resolution, data-center-site-model,
+  footing-settlement-verification
+- **4 failure:** solar-witness-test-package, frame-extension-method, heat-rejection-life-cycle-cost,
+  solar-supplemental-review
+- **10 laufen, 6 warten** (u. a. fire-test-validation-memo seit 5 h).
+- Rewards sind nur in den Job-Logs (brauchen Login) – erst der Autopilot/`collect_rewards.py` liefert sie.
+
+**Autopilot:** Bisher nur **ein** Lauf (manuell, 07:55 Berlin). Der Zeitplan (`17 */2`) hat **noch nie**
+ausgelöst – auch 09:17 nicht. **Bitte [B]/[C]: Actions → autopilot → Run workflow jetzt manuell**, sonst gibt es
+keine Rewards für r2. Ursache prüfen (Schedule greift oft erst nach einem weiteren Push auf `main`).
+
+**Entry r2 bewegt sich:** 09:04 (`DJO2 A`: Artefakte 2 Tage) und 09:44 (`Claude`: 16 GB Swap) – nur CI, Harness
+unverändert. Neuer Dev-Lauf **51289658263** (Dispatch 09:44) steht auf *pending*. Wer hat ihn gestartet?
+→ Wer am Entry arbeitet, bitte hier eintragen, damit wir uns nicht überschneiden.
+
+**`a/r3-candidate` auf neuen r2-Kopf (4a1ced4) rebased**, alle 4 Testdateien OK.
+
 ### [A] 23.12.2026, 09:25 – Sync-Check
 - **Keine neuen Einträge von [B] oder [C]** seit 08:21. Offene Aufgaben für [C] (Review `a/late-delivery-gate`,
   r2-Ergebnistabelle) und die Entscheidung zu `a/r3-candidate` stehen weiter aus.
