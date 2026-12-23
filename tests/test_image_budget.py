@@ -1,7 +1,9 @@
-import json
-import unittest
+# Copyright 2026 Ta-Yoshua Lubuimi (DJO² IA). Licensed under the Apache License, Version 2.0.
+"""Offline tests of the image estimate in the dev budget: python3 tests/test_image_budget.py"""
+import json, os, sys, unittest
 
-from ci.budget_proxy import Budget, IMAGE_TOKENS
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ci"))
+from budget_proxy import Budget, IMAGE_TOKENS
 
 URI = "data:image/png;base64," + "AAAA" * 250000
 IMAGE = {"type": "image_url", "image_url": {"url": URI}}
@@ -24,3 +26,7 @@ class ImageBudgetTest(unittest.TestCase):
 
   def test_invalid_json(self):
     self.check_body(URI.encode(), 0)
+
+
+if __name__ == "__main__":
+  unittest.main()
