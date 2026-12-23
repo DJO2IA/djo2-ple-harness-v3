@@ -77,9 +77,11 @@ SI_SYMBOL = {
 
 
 def _finite(value: Any, name: str = "value") -> float:
+    if isinstance(value, bool):
+        raise EngineeringCheckError(f"{name} must be a number, not a boolean")
     try:
         number = float(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise EngineeringCheckError(f"{name} must be a number") from exc
     if not math.isfinite(number):
         raise EngineeringCheckError(f"{name} must be finite")
@@ -100,25 +102,28 @@ def convert(value: Any, from_unit: str, to_unit: str) -> dict[str, Any]:
             f"dimension mismatch: {from_unit} is {source.dimension}, {to_unit} is {target.dimension}"
         )
     number = _finite(value)
-    si = number * source.to_si
+    si = _finite(number * source.to_si, "SI value")
+    converted = _finite(si / target.to_si, "converted value")
     return {
         "value": number,
         "unit": source.symbol,
         "dimension": source.dimension,
         "si_value": si,
         "si_unit": SI_SYMBOL[source.dimension],
-        "converted_value": si / target.to_si,
+        "converted_value": converted,
         "converted_unit": target.symbol,
     }
 
 
 def _quantity(obj: dict[str, Any], expected: str | None = None) -> tuple[float, Unit]:
+    if not isinstance(obj, dict):
+        raise EngineeringCheckError("quantity must be an object")
     u = unit(obj.get("unit", ""))
     if expected and u.dimension != expected:
         raise EngineeringCheckError(
             f"{obj.get('name', 'quantity')} must have dimension {expected}, got {u.dimension}"
         )
-    return _finite(obj.get("value"), obj.get("name", "value")) * u.to_si, u
+    return _finite(_finite(obj.get("value"), obj.get("name", "value")) * u.to_si, "SI quantity"), u
 
 
 def formula(spec: dict[str, Any]) -> dict[str, Any]:
@@ -129,6 +134,8 @@ def formula(spec: dict[str, Any]) -> dict[str, Any]:
     if kind == "stress":
         force, _ = _quantity(q["force"], "force")
         area, _ = _quantity(q["area"], "area")
+        if area <= 0:
+            raise EngineeringCheckError("area must be positive")
         value, dimension, symbol = force / area, "pressure", "Pa"
     elif kind == "moment":
         force, _ = _quantity(q["force"], "force")
@@ -173,8 +180,10 @@ def check(spec: dict[str, Any]) -> dict[str, Any]:
         elif kind == "nonnegative":
             passed, rule = value >= 0, ">= 0"
         else:
-            low = _finite(spec.get("min", 0 if kind == "ratio" else -math.inf), "min")
-            high = _finite(spec.get("max", 1 if kind == "ratio" else math.inf), "max")
+            low = _finite(spec["min"], "min") if "min" in spec else (0 if kind == "ratio" else -math.inf)
+            high = _finite(spec["max"], "max") if "max" in spec else (1 if kind == "ratio" else math.inf)
+            if kind == "range" and "min" not in spec and "max" not in spec:
+                raise EngineeringCheckError("range requires at least one bound")
             if low > high:
                 raise EngineeringCheckError("min must not exceed max")
             passed, rule = low <= value <= high, f"{low} <= value <= {high}"
@@ -185,10 +194,11 @@ def check(spec: dict[str, Any]) -> dict[str, Any]:
         limit_ratio = _finite(spec.get("limit_ratio"), "limit_ratio")
         if span <= 0 or limit_ratio <= 0:
             raise EngineeringCheckError("span and limit_ratio must be positive")
-        limit = span / limit_ratio
+        limit = _finite(span / limit_ratio, "deflection limit")
+        ratio = None if deflection == 0 else _finite(span / abs(deflection), "span-to-deflection ratio")
         return {"name": name, "kind": kind, "passed": abs(deflection) <= limit,
                 "deflection_m": deflection, "limit_m": limit,
-                "ratio": math.inf if deflection == 0 else span / abs(deflection),
+                "ratio": ratio,
                 "rule": f"abs(deflection) <= span/{limit_ratio:g}"}
     if kind == "compare":
         left = convert(spec["left_value"], spec["left_unit"], spec["right_unit"])["converted_value"]
@@ -206,16 +216,27 @@ def evaluate(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise EngineeringCheckError("input must be a JSON object")
     result: dict[str, Any] = {"ok": True, "quantities": [], "formulas": [], "checks": [], "errors": []}
-    for i, item in enumerate(payload.get("quantities") or []):
+    def items(section: str) -> list[Any]:
+        entries = payload.get(section, [])
+        if not isinstance(entries, list):
+            result["errors"].append({"section": section, "error": "must be an array"})
+            return []
+        return entries
+
+    for i, item in enumerate(items("quantities")):
         try:
+            if not isinstance(item, dict):
+                raise EngineeringCheckError("quantity must be an object")
             converted = convert(item["value"], item["unit"], item.get("to_unit") or SI_SYMBOL[unit(item["unit"]).dimension])
             converted["name"] = item.get("name") or f"quantity_{i}"
             result["quantities"].append(converted)
         except (EngineeringCheckError, KeyError) as exc:
             result["errors"].append({"section": "quantities", "index": i, "error": str(exc)})
     for section, fn in (("formulas", formula), ("checks", check)):
-        for i, item in enumerate(payload.get(section) or []):
+        for i, item in enumerate(items(section)):
             try:
+                if not isinstance(item, dict):
+                    raise EngineeringCheckError("entry must be an object")
                 result[section].append(fn(item))
             except (EngineeringCheckError, KeyError) as exc:
                 result["errors"].append({"section": section, "index": i, "error": str(exc)})

@@ -107,5 +107,44 @@ class PlausibilityChecks(unittest.TestCase):
         self.assertTrue(json.loads(good.stdout)["ok"])
 
 
+class EdgeCaseChecks(unittest.TestCase):
+    def assert_json_safe(self, payload, expected_ok):
+        result = e.evaluate(payload)
+        self.assertEqual(result["ok"], expected_ok)
+        json.dumps(result, allow_nan=False)
+        return result
+
+    def test_zero_deflection_is_valid_json(self):
+        r = self.assert_json_safe({"checks": [{"kind": "deflection_span", "deflection": 0, "deflection_unit": "mm", "span": 6, "span_unit": "m", "limit_ratio": 250}]}, True)
+        self.assertIsNone(r["checks"][0]["ratio"])
+        self.assertTrue(r["checks"][0]["passed"])
+
+    def test_zero_and_negative_area_rejected(self):
+        for area in (0, -1):
+            with self.subTest(area=area):
+                self.assert_json_safe({"formulas": [{"kind":"stress", "inputs":{"force":{"value":1,"unit":"N"},"area":{"value":area,"unit":"m2"}}}]}, False)
+
+    def test_overflow_conversion_rejected(self):
+        self.assert_json_safe({"quantities":[{"value":1e308,"unit":"MN","to_unit":"N"}]}, False)
+        self.assert_json_safe({"quantities":[{"value":1e308,"unit":"m","to_unit":"mm"}]}, False)
+
+    def test_malformed_sections_and_entries(self):
+        for payload in ({"checks":{}}, {"quantities":[None]}, {"formulas":[1]}, {"checks":[[]]}, {"formulas":[{"kind":"stress","inputs":{"force":3}}]}):
+            with self.subTest(payload=payload):
+                self.assert_json_safe(payload, False)
+
+    def test_one_sided_range(self):
+        self.assert_json_safe({"checks":[{"kind":"range","value":2,"min":1}]}, True)
+        self.assert_json_safe({"checks":[{"kind":"range","value":2,"max":1}]}, False)
+        self.assert_json_safe({"checks":[{"kind":"range","value":2}]}, False)
+        self.assert_json_safe({"checks":[{"kind":"range","value":2,"min":-math.inf}]}, False)
+
+    def test_boolean_is_not_quantity(self):
+        self.assert_json_safe({"quantities":[{"value":True,"unit":"m"}]}, False)
+
+    def test_formula_overflow_rejected(self):
+        self.assert_json_safe({"formulas":[{"kind":"moment","inputs":{"force":{"value":1e308,"unit":"N"},"length":{"value":1e308,"unit":"m"}}}]}, False)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
