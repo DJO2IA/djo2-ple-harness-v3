@@ -195,36 +195,75 @@ class AgentLoop(unittest.TestCase):
     self.assertEqual(sum("djo2_drawings" in c for c in calls), 1)
     self.assertIn("command -v tesseract", s.OCR_SCRIPT)
 
-  def test_keep_working_restores_a_script_that_broke_after_working(self):
-    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
-    agent = s.Agent(Session(3600)); calls = []; runs = iter([0, 1, 1, 0])  # works, later fails, still fails at the end, works after restore
+  def _box(self, s):
+    """An agent whose container is a real temporary directory and a real shell."""
+    import subprocess, tempfile
+    d = os.path.realpath(tempfile.mkdtemp()); s.KEEP_DIR = tempfile.mkdtemp() + "/keep"
+    agent = s.Agent(Session(3600)); agent.session.workdir = d; agent.session.limits = {}
     async def ex(cmd, t=120):
-      calls.append(cmd)
-      if cmd.startswith("python3 output/solution.py"): return {"exit_code": next(runs), "output": ""}
-      if "cp -a /tmp/djo2_last_good" in cmd: return {"exit_code": 0, "output": "restored\n"}
-      return {"exit_code": 0, "output": "./x\n" if "find . -xdev" in cmd and "-print " in cmd else ""}
-    agent.session.exec = ex; agent.session.limits = {}
-    async def go():
-      r = await agent.bash("python3 output/solution.py", 60)
-      self.assertEqual(agent.good_run, "python3 output/solution.py")
-      await agent.bash("python3 output/solution.py", 60)   # second run of the loop: exit 1, no new snapshot
-      await agent.keep_working_version()
-    asyncio.run(go())
-    self.assertTrue(any("cp -a /tmp/djo2_last_good/. ." in c for c in calls))
-    self.assertEqual(sum("cp --parents" in c for c in calls), 1, "only the good run was snapshotted")
+      r = subprocess.run(["bash", "-c", cmd], cwd=d, capture_output=True, text=True, timeout=t)
+      return {"exit_code": r.returncode, "output": r.stdout + r.stderr}
+    agent.session.exec = ex
+    def put(name, text):
+      os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
+      with open(os.path.join(d, name), "w") as f: f.write(text)
+    def get(name):
+      with open(os.path.join(d, name)) as f: return f.read()
+    return agent, put, get
 
-  def test_keep_working_ignores_other_commands_and_leaves_working_files(self):
+  def test_keep_working_restores_a_broken_script(self):
     s = load()
-    self.assertTrue(s.KEEP_RUN.match("python3 output/solution.py output/model.ifc"))
-    self.assertTrue(s.KEEP_RUN.match("cd /app/files/x && python3 make_report.py"))
-    for c in ["ls -R .", "python3 - <<'PY'", "pip install x", "python3 a.py; rm -rf /", "python3 a.py | tee x"]:
-      self.assertFalse(s.KEEP_RUN.match(c), c)
-    agent = s.Agent(Session(3600)); calls = []
-    async def ex(cmd, t=120):
-      calls.append(cmd); return {"exit_code": 0, "output": ""}
-    agent.session.exec = ex; agent.good_run = "python3 output/solution.py"
+    for broken, rerun in (("def x(:\n", False), ("raise SystemExit(1)\n", True)):  # does not parse / its last run failed
+      agent, put, get = self._box(s)
+      put("output/solution.py", "print(1)\n")
+      asyncio.run(agent.bash("python3 output/solution.py"))
+      put("output/solution.py", broken)
+      if rerun: asyncio.run(agent.bash("python3 output/solution.py"))
+      asyncio.run(agent.keep_working_version())
+      self.assertEqual(get("output/solution.py"), "print(1)\n")
+
+  def test_keep_working_never_runs_or_reverts_finished_deliverables(self):
+    s = load(); agent, put, get = self._box(s)
+    put("make.py", "open('report.txt','w').write('draft')\n")
+    asyncio.run(agent.bash("python3 make.py"))
+    put("report.txt", "final, edited by hand")            # finished by other means after the generator ran
     asyncio.run(agent.keep_working_version())
-    self.assertFalse(any("cp -a" in c for c in calls), "nothing restored while the final version works")
+    self.assertEqual(get("report.txt"), "final, edited by hand")
+    put("make.py", "import sys; sys.exit(3)\n")           # generator now fails: only the script is put back
+    asyncio.run(agent.bash("python3 make.py")); asyncio.run(agent.keep_working_version())
+    self.assertEqual(get("report.txt"), "final, edited by hand")
+    self.assertIn("draft", get("make.py"))
+
+  def test_keep_working_does_not_revert_a_fix_it_cannot_judge(self):
+    s = load(); agent, put, get = self._box(s)
+    put("a.py", "print(1)\n"); asyncio.run(agent.bash("python3 a.py"))
+    put("a.py", "raise SystemExit(1)\n"); asyncio.run(agent.bash("python3 a.py"))
+    put("a.py", "print(2)\n"); asyncio.run(agent.bash("python3 a.py 2>&1 | tail -3"))
+    asyncio.run(agent.keep_working_version())
+    self.assertEqual(get("a.py"), "print(2)\n")
+
+  def test_keep_working_command_pattern(self):
+    s = load()
+    for c in ["python3 output/solution.py output/model.ifc", "cd /app/files/x && python3 make_report.py"]:
+      self.assertTrue(s.KEEP_RUN.match(c), c)
+    for c in ["ls -R .", "python3 - <<'PY'", "pip install x", "python3 a.py; rm -rf /", "python3 a.py | tee x", "python3 a.py\nrm x"]:
+      self.assertFalse(s.KEEP_RUN.match(c), c)
+
+  def test_empty_delivery_is_sent_back_before_verification_and_review(self):
+    s = load()
+    script = [reply(s, "sorry"), reply(s, calls=[("write_file", '{"path":"r.md","content":"x"}')]),
+              reply(s, "draft"), reply(s, "verified"), reply(s, "NO DEFECTS."), reply(s, "NO DEFECTS.")]
+    agent, out, _ = self._gate(s, script, [""] + ["./r.md"] * 5)
+    asks = [m["content"] for m in agent.messages if m["role"] == "user"][1:]
+    self.assertIn("nothing can be graded", asks[0]); self.assertEqual(asks[1], s.VERIFY_PROMPT)
+    self.assertEqual(out, "verified")
+
+  def test_review_verdict_is_read_strictly(self):
+    s = load()
+    for t in ["NO DEFECTS", "**NO DEFECTS**", "No defects.", "There are no defects."]:
+      self.assertTrue(s.NO_DEFECTS.match(t), t)
+    for t in ["1. memo.docx says NO DEFECTS but the total is wrong", "No defects in the model, but the schedule is missing", "No defects except row 3"]:
+      self.assertFalse(s.NO_DEFECTS.match(t), t)
 
   def test_delivery_gate_never_blocks_on_its_own_failure(self):
     s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
@@ -296,6 +335,28 @@ class AgentLoop(unittest.TestCase):
       self.assertEqual(r.returncode, 0, r.stderr)
       if size:
         self.assertEqual(Image.open(d + "/o").size, size)
+
+  def test_pdf_zoom_renders_only_the_region_sharply(self):
+    try:
+      from PIL import Image, ImageDraw
+    except ImportError:
+      self.skipTest("Pillow not installed")
+    import subprocess, tempfile, shutil
+    s = load(DJO2_VISION="1"); d = tempfile.mkdtemp()
+    im = Image.new("RGB", (3370, 2384), "white"); ImageDraw.Draw(im).rectangle((2528, 1788, 3370, 2384), fill="red")
+    im.save(d + "/a0.pdf", resolution=72)  # A0 sheet, lower right quarter-by-quarter corner red
+    blocked = "import sys; sys.modules['fitz'] = None\n"  # forces the pdftoppm path
+    ran = 0
+    for head in ("", blocked):
+      r = subprocess.run([sys.executable, "-c", head + s.VIEW_SCRIPT, d + "/a0.pdf", "1", "0.8,0.8,0.95,0.95", d + "/o"], capture_output=True, text=True)
+      if r.returncode == 9: continue
+      ran += 1
+      self.assertEqual(r.returncode, 0, r.stderr)
+      with Image.open(d + "/o") as o:
+        self.assertGreater(max(o.size), 1900); self.assertLessEqual(max(o.size), 2000)
+        px = o.convert("RGB").getpixel((o.size[0] // 2, o.size[1] // 2))
+        self.assertGreater(px[0], 200); self.assertLess(px[1], 60)
+    if not ran: self.skipTest("no pdf renderer")
 
   def test_submission_yaml(self):
     with open(os.path.join(ROOT, "submission.yaml")) as f:

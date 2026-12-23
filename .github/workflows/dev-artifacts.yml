@@ -3,11 +3,8 @@
 # official `kit artifacts --from` merge, then commits artifacts/ to the branch the run was started on. Model: gpt-oss-120b through a
 # local LiteLLM proxy over free endpoints (ci/proxy_config.py). Needs the HF_TOKEN secret (dataset access).
 name: dev-artifacts
-# Runs by itself in batches every 8 hours (free model quotas): each batch takes the next tasks that have no
-# committed artifacts yet, until all 29 are done; then the scheduled runs find nothing to do.
+# Started by hand only. With empty `tasks` a run takes the next tasks that have no artifacts from this harness version.
 on:
-  schedule:
-    - cron: "17 */8 * * *"
   workflow_dispatch:
     inputs:
       tasks:
@@ -22,6 +19,15 @@ on:
       local_model:
         description: "dev only: serve this open-weights model with llama.cpp on the runner instead of providers (gpt-oss-20b); empty = providers"
         default: ""
+      gemini_model:
+        description: "dev: run on this Gemini model with the GEMINI_API_KEY secret (gemini-4-hydrogen, gemini-4-neon); empty = off"
+        default: ""
+      budget_usd:
+        description: "gemini_model: hard limit in USD PER TASK at list price; 0 = free tier only (gemini-4-hydrogen)"
+        default: "0"
+      max_requests:
+        description: "gemini_model: hard limit of model calls per task (the free tier allows about 20 a day)"
+        default: "18"
 permissions:
   contents: write
 concurrency: { group: "dev-artifacts-${{ github.ref_name }}", cancel-in-progress: false }
@@ -108,15 +114,32 @@ jobs:
           curl -fsS localhost:8099/health >/dev/null || { echo "::error::llama-server not healthy"; tail -40 /tmp/llama.log; exit 1; }
           curl -fsS localhost:8099/health; echo; free -g
           echo "DJO2_LOCAL_MODEL=$M" >> "$GITHUB_ENV"
-      - name: Start model proxy (gpt-oss-120b over free endpoints, or the local model)
+      - name: Gemini route with a hard budget
+        if: inputs.gemini_model != ''
+        env: { M: "${{ inputs.gemini_model }}", USD: "${{ inputs.budget_usd }}", N: "${{ inputs.max_requests }}", GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}" }
+        run: |
+          test -n "$GEMINI_API_KEY" || { echo "::error::repository secret GEMINI_API_KEY is missing"; exit 1; }
+          [[ "$M" =~ ^gemini-[a-z0-9.-]+$ && "$USD" =~ ^[0-9]+(\.[0-9]+)?$ && "$N" =~ ^[0-9]+$ ]] || { echo "::error::bad input"; exit 1; }
+          { echo "DJO2_GEMINI_MODEL=$M"; echo "DJO2_BUDGET_USD=$USD"; echo "DJO2_MAX_REQUESTS=$N"; } >> "$GITHUB_ENV"
+          # free tier: 5 requests a minute
+          if [[ "$USD" =~ ^0+(\.0+)?$ ]]; then echo "DJO2_MIN_GAP_SEC=13" >> "$GITHUB_ENV"; fi
+          if ! grep -qx "model_api: google-cloud/$M" entry/submission.yaml; then
+            # another model than the entry declares: run a labelled copy; the merge job never commits its artifacts
+            sed -i "s|^model_api: .*|model_api: google-cloud/$M|" entry/submission.yaml
+            git -C entry -c user.name=ci -c user.email=ci@local commit -qam "dev run on $M"
+          fi
+      - name: Start model proxy (gpt-oss-120b over free endpoints, the local model, or Gemini)
         env:
           GROQ_API_KEY: ${{ inputs.local_model == '' && secrets.GROQ_API_KEY || '' }}
           CEREBRAS_API_KEY: ${{ inputs.local_model == '' && secrets.CEREBRAS_API_KEY || '' }}
           SCALEWAY_API_KEY: ${{ inputs.local_model == '' && secrets.SCALEWAY_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ inputs.gemini_model != '' && secrets.GEMINI_API_KEY || '' }}
         run: |
           KEY=$(openssl rand -hex 24); echo "::add-mask::$KEY"; echo "MODEL_PROXY_KEY=$KEY" >> "$GITHUB_ENV"
           export MODEL_PROXY_KEY=$KEY
-          if [ -n "${DJO2_LOCAL_MODEL:-}" ]; then
+          if [ -n "${DJO2_GEMINI_MODEL:-}" ]; then
+            : # no shim: LiteLLM calls Google AI Studio, ci/budget_proxy.py stands in front
+          elif [ -n "${DJO2_LOCAL_MODEL:-}" ]; then
             SHIM_MIN_GAP_SEC=0 SHIM_TIMEOUT_SEC=1800 nohup python3 entry/ci/noauth_shim.py 4100 http://127.0.0.1:8099/v1 > /tmp/shim.log 2>&1 &
           else
             nohup python3 entry/ci/noauth_shim.py 4100 https://oai.endpoints.kepler.ai.cloud.ovh.net/v1 > /tmp/shim.log 2>&1 &
@@ -124,8 +147,13 @@ jobs:
           python3 entry/ci/proxy_config.py /tmp/proxy.yaml
           nohup uv run --no-project --python 3.11 --with 'litellm[proxy]==1.90.0' litellm --config /tmp/proxy.yaml \
             --host 127.0.0.1 --port 4001 > /tmp/proxy.log 2>&1 &
-          nohup python3 entry/ci/sanitize_proxy.py 4000 4001 > /tmp/sanitize.log 2>&1 &
+          if [ -n "${DJO2_GEMINI_MODEL:-}" ]; then
+            nohup python3 entry/ci/budget_proxy.py 4000 4001 > /tmp/shim.log 2>&1 &
+          else
+            nohup python3 entry/ci/sanitize_proxy.py 4000 4001 > /tmp/sanitize.log 2>&1 &
+          fi
           for i in $(seq 90); do curl -fsS -o /dev/null http://localhost:4000/health/liveliness && break; sleep 2; done
+          [ -z "${DJO2_GEMINI_MODEL:-}" ] || { curl -fsS -o /dev/null http://localhost:4000/health/liveliness; exit; }  # no probe call: each one counts
           curl -fsS http://localhost:4000/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'content-type: application/json' \
             -d '{"model":"gpt-oss-120b","messages":[{"role":"user","content":"Reply with OK"}],"max_tokens":256}' -o /tmp/probe.json \
             && head -c 400 /tmp/probe.json || echo "::warning::model probe failed (rate limit or upstream down); the run retries per call"
@@ -180,7 +208,8 @@ jobs:
           if-no-files-found: warn
   merge:
     needs: [plan, run]
-    if: always() && needs.plan.result == 'success' && needs.plan.outputs.tasks != '[]'
+    # only runs of the declared model, and never runs limited to the free tier, may become submitted artifacts
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.tasks != '[]' && inputs.local_model == '' && (inputs.gemini_model == '' || (inputs.budget_usd != '0' && inputs.gemini_model == 'gemini-4-neon'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -207,5 +236,5 @@ jobs:
           git add -A artifacts
           git diff --cached --quiet && { echo "nothing to commit"; exit 0; }
           git config user.name "DJO2 IA"; git config user.email "s4ztz4bnf6@users.noreply.github.com"
-          git commit -m "dev artifacts (eval/run.py, gpt-oss-120b)"
+          git commit -m "dev artifacts (eval/run.py, ${{ inputs.gemini_model || 'gpt-oss-120b' }})"
           for i in 1 2 3; do git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && break; sleep 10; done

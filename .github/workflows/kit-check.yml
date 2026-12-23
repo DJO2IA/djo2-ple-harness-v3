@@ -4,7 +4,7 @@
 name: kit-check
 on:
   push:
-    branches: [main, entry/gemini-vision]
+    branches: [main, entry/gemini-vision, entry/gemini-vision-r2]
   workflow_dispatch:
     inputs:
       mode:
@@ -23,7 +23,9 @@ jobs:
         with: { repository: google-research/ple, path: kit }
       - uses: astral-sh/setup-uv@v6
       - name: Offline agent-loop tests
-        run: python3 harness/tests/test_agent_loop.py
+        run: |
+          python3 harness/tests/test_agent_loop.py
+          python3 harness/tests/test_budget_proxy.py
       - name: Start scripted test model
         run: |
           nohup python3 harness/tests/mock_model.py 8000 "$GITHUB_WORKSPACE/mock.log" > mock.out 2>&1 &
