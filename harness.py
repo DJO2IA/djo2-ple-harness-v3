@@ -157,8 +157,8 @@ SYSTEM = """You are an expert engineer working on a task in a Linux container. Y
 starts in {workdir}), read_file, write_file and edit_file. The container has no internet access.{mcp}
 
 How to work (DJO² ledger-first method):
-- Read the whole task, then look at the files you were given before choosing an approach.
-- Before any design work, write a requirements ledger to /tmp/djo2_ledger.md (outside the work directory, it is not a deliverable): every deliverable (exact path, file name, format), every explicit constraint, which of them are HARD constraints (safety, code compliance, feasibility, physical limits), the design objective (e.g. minimise cost, weight or material), the units and the governing codes or standards the task names. Update the ledger as you learn.
+- Read the whole task, then look at the files you were given before choosing an approach. Open every document and drawing the task mentions; read_file returns the text of pdf and office files.
+- Before any design work and before you write any deliverable, write a requirements ledger to /tmp/djo2_ledger.md (outside the work directory, it is not a deliverable): every deliverable (exact path, file name, format), every explicit constraint, which of them are HARD constraints (safety, code compliance, feasibility, physical limits), the design objective (e.g. minimise cost, weight or material), the units and the governing codes or standards the task names. Update the ledger as you learn.
 - Grading logic you must respect: a deliverable that breaks any hard constraint loses most of its credit, however good the rest is. So first make every hard constraint hold with a clear, documented margin; only then optimise the objective as far as the constraints allow instead of stopping at a merely compliant design.
 - Work in small, verified steps. Compute numbers with code rather than by hand, keep units explicit in every calculation, and cross-check each key result with an independent method or a limiting case.
 - State assumptions explicitly in the deliverable when the task leaves something open, and choose the conservative option for safety-relevant values.
@@ -241,6 +241,61 @@ for n in "$@"; do
 done; echo CHECKED
 """
 REMIND_AT = (0.5, 0.8)  # share of the time used
+
+# DJO² reading documents: in our own dev run of a validation memo the agent read two pdf reports with `sed` and `strings`, saw binary noise,
+# wrote the memo anyway and never opened the drawing the task asked for. So read_file returns the text of office and pdf files, a shell command
+# that prints such a file raw gets a hint, and before the verification pass the harness lists the input documents the agent never opened.
+DOCUMENT = re.compile(r"\.(?:pdf|docx|xlsx|xlsm|pptx)$", re.I)
+RAW_READ = re.compile(r"(?:^|[|;&]\s*)(?:cat|sed|head|tail|less|more|strings|awk|grep)\b[^|;&]*\.(?:pdf|docx|xlsx|xlsm|pptx)\b", re.I)
+RAW_HINT = "\n[note: this file is a binary document, so raw text tools show noise or nothing. read_file returns its text; for a drawing or scan look at the page itself.]"
+EXTRACT_SCRIPT = r"""
+import sys, subprocess
+p = sys.argv[1]; low = p.lower()
+def say(*a): print(*a)
+if low.endswith(".pdf"):
+    try:
+        r = subprocess.run(["pdftotext", "-layout", p, "-"], capture_output=True, text=True, errors="replace"); t = r.stdout
+        if r.returncode and not t.strip(): sys.exit(1)
+        pages = t.split("\f")[:-1] or [t]
+    except FileNotFoundError:
+        try:
+            import fitz; pages = [g.get_text() for g in fitz.open(p)]
+        except ImportError:
+            from pypdf import PdfReader; pages = [g.extract_text() or "" for g in PdfReader(p).pages]
+    for n, t in enumerate(pages, 1):
+        say("--- page %d of %d%s" % (n, len(pages), "" if t.strip() else " (no text: a drawing or scan)")); say(t.rstrip())
+elif low.endswith(".docx"):
+    import docx
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+    d = docx.Document(p)
+    for el in d.element.body.iterchildren():
+        if el.tag.endswith("}p"): say(Paragraph(el, d).text)
+        elif el.tag.endswith("}tbl"):
+            for r in Table(el, d).rows: say(" | ".join(c.text.replace("\n", " ") for c in r.cells))
+elif low.endswith((".xlsx", ".xlsm")):
+    import openpyxl
+    f, v = openpyxl.load_workbook(p), openpyxl.load_workbook(p, data_only=True)
+    for w in f.worksheets:
+        say("--- sheet %s %s" % (w.title, w.dimensions))
+        for row in w.iter_rows():
+            for c in row:
+                if c.value is not None:
+                    x = v[w.title][c.coordinate].value
+                    say("%s: %s%s" % (c.coordinate, c.value, " = %s" % x if x != c.value else ""))
+else:
+    from pptx import Presentation
+    for n, sl in enumerate(Presentation(p).slides, 1):
+        say("--- slide %d" % n)
+        for sh in sl.shapes:
+            if sh.has_text_frame: say(sh.text_frame.text)
+"""
+INPUT_KINDS = ("pdf", "docx", "xlsx", "xlsm", "pptx", "csv", "png", "jpg", "jpeg", "tif", "tiff", "dwg", "dxf", "ifc", "txt", "md", "json")
+MAX_UNOPENED = 30
+UNOPENED_NOTE = """
+
+The harness also checked which input documents you opened. You never opened these: {files}. Open each one that could bear on the task (a drawing \
+with view_image, a document with read_file), check your deliverables against it, and correct them. Name the ones that do not matter."""
 
 
 # DJO²: what the task container offers, measured once at the start and given to the model with the task, so it uses
@@ -326,7 +381,9 @@ TOOLS = [
     ),
     tool(
         "read_file",
-        "Read a text file from the task container.",
+        "Read a file from the task container as text. Also returns the text of"
+        " pdf (by page), docx, xlsx (cells with formula and value) and pptx"
+        " files.",
         ["path"],
         path={"type": "string"},
     ),
@@ -1044,6 +1101,7 @@ class Agent:
     self.delivery_nudges = 0  # answers sent back because nothing was written
     self.named_reported: set[str] = set()  # named files the model has already been asked about
     self.reminders = list(REMIND_AT)
+    self.commands: list[str] = []  # text of every tool call, to know which input files were opened
     self.time_total: float | None = None
     self.scripts: dict[str, str] = {}  # python scripts in the work directory that ran once -> ok | failed | unknown
     self.context_window: int | None = None  # learned from a context-full error
@@ -1157,7 +1215,8 @@ class Agent:
         if visible(reply.text) and not self.verified and self.time_for_verification():
           # DJO² gate: one verification pass against the requirements ledger before the answer is final
           self.verified = True
-          self.messages.append({"role": "user", "content": VERIFY_PROMPT})
+          unopened = await self.unopened_inputs()
+          self.messages.append({"role": "user", "content": VERIFY_PROMPT + (UNOPENED_NOTE.format(files=", ".join(unopened)) if unopened else "")})
           continue
         if visible(reply.text) and self.reviews < REVIEWS and self.time_for_review():
           # DJO² team: an independent reviewer (fresh context, same model) checks the work; the author fixes
@@ -1383,6 +1442,23 @@ class Agent:
     if r.get("exit_code") != 0 or "CHECKED" not in out:
       return []
     return [names[n] for n in (line[8:] for line in out if line.startswith("MISSING ")) if n in names]
+
+  async def unopened_inputs(self) -> list[str]:
+    """Input documents in the work directory that no tool call has named. [] if there are too many to be useful or the check fails."""
+    kinds = " -o ".join(f"-iname '*.{k}'" for k in INPUT_KINDS)
+    try:
+      r = await self.session.exec(
+          f"[ -e {DELIVERY_MARK} ] || exit 3; find . -xdev \\( -name '.*' -a ! -name . -o -name node_modules -o -name __pycache__ \\) -prune "
+          f"-o -type f \\( {kinds} \\) ! -newer {DELIVERY_MARK} -print 2>/dev/null | head -400", 60)
+    except Exception:
+      return []
+    if r.get("exit_code") != 0:
+      return []
+    said = "\n".join(self.commands).lower()
+    files = [f[2:] if f.startswith("./") else f for f in (r.get("output") or "").splitlines() if f.strip()]
+    # named by file name, or swept up by a pattern such as *.csv
+    left = [f for f in files if posixpath.basename(f).lower() not in said and "*" + posixpath.splitext(f)[1].lower() not in said]
+    return left if 0 < len(left) <= MAX_UNOPENED else []
 
   async def reminder(self, left: float) -> str:
     """A note for the model when half and 80 % of the time are used and files the task names do not exist yet."""
@@ -2037,6 +2113,7 @@ class Agent:
       The tool output or error string.
     """
     await self.session.log(f"{name} {json.dumps(args)[:400]}")
+    self.commands.append(json.dumps(args, ensure_ascii=False))
     try:
       if name == "mcp_call":
         name, args = str(args.get("tool", "")), args.get("arguments") or {}
@@ -2112,7 +2189,7 @@ class Agent:
     return (
         "exit code"
         f" {result['exit_code']}{note}\n{result['output'] or '(no output)'}"
-    )
+    ) + (RAW_HINT if RAW_READ.search(command) else "")
 
   async def read_file(self, path: str) -> str:
     """Reads a UTF-8 text file from `path` in the task container.
@@ -2123,8 +2200,12 @@ class Agent:
     Returns:
       Decoded file contents, or a notice if the file is binary or empty.
     """
+    if DOCUMENT.search(path):
+      r = await self.session.exec(" ".join(shlex.quote(a) for a in ("python3", "-c", EXTRACT_SCRIPT, self.path(path))), 120)
+      if r.get("exit_code") == 0 and (r.get("output") or "").strip():
+        return r["output"]
     data = await self.session.read_file(self.path(path))
-    if b"\0" in data[:8192]:
+    if b"\0" in data[:8192] or data[:5] == b"%PDF-":
       return (
           f"{path} is a binary file ({len(data)} bytes); inspect it with bash"
           " (python3, unzip -l, ...)"

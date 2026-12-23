@@ -290,6 +290,46 @@ class AgentLoop(unittest.TestCase):
     self.assertEqual([bool(x) for x in out], [False, True, False, True, False]); self.assertIn("50 %", out[1]); self.assertIn("out.zip", out[3])
     agent.reminders = [0.5]; state["missing"] = []; self.assertEqual(asyncio.run(agent.reminder(10)), "")
 
+  def test_read_file_returns_the_text_of_documents_and_raw_reads_get_a_hint(self):
+    s = load(); agent, put, get = self._box(s); d = agent.session.workdir
+    async def rd(path):
+      with open(path, "rb") as f: return f.read()
+    agent.session.read_file = rd
+    try:
+      import docx, openpyxl
+      w = openpyxl.Workbook(); w.active["A1"] = 2; w.active["B2"] = "=A1*3"; w.save(d + "/c.xlsx")
+      x = docx.Document(); x.add_paragraph("Load 30 kN"); t = x.add_table(1, 2); t.cell(0, 0).text = "a"; t.cell(0, 1).text = "b"; x.save(d + "/m.docx")
+      self.assertIn("B2: =A1*3", asyncio.run(agent.read_file("c.xlsx")))
+      self.assertIn("Load 30 kN\na | b", asyncio.run(agent.read_file("m.docx")))
+    except ImportError:
+      pass
+    put("x.pdf", "%PDF-1.4 broken")
+    self.assertIn("binary file", asyncio.run(agent.read_file("x.pdf")))
+    put("n.txt", "plain"); self.assertEqual(asyncio.run(agent.read_file("n.txt")), "plain")
+    self.assertIn("read_file returns its text", asyncio.run(agent.bash("sed -n '1,20p' x.pdf")))
+    for c in ("pdftotext x.pdf - | head", "ls x.pdf", "cat n.txt", "python3 read.py x.pdf"):
+      self.assertNotIn("read_file returns its text", asyncio.run(agent.bash(c)), c)
+
+  def test_unopened_inputs_are_listed_once_before_verification(self):
+    s = load(DJO2_REVIEWS="0"); agent, put, get = self._box(s); d = agent.session.workdir
+    s.DELIVERY_MARK = d + "/.mark"
+    for f in ("in/plan A-101.pdf", "in/loads.csv", "in/a.csv", "in/note.txt", "tool.py"): put(f, "x")
+    asyncio.run(agent.mark_start()); import time; time.sleep(0.02); put("out/report.md", "x")
+    os.utime(d + "/out/report.md", (time.time() + 5,) * 2)
+    agent.commands = ['{"path": "in/note.txt"}']
+    self.assertEqual(sorted(asyncio.run(agent.unopened_inputs())), ["in/a.csv", "in/loads.csv", "in/plan A-101.pdf"])
+    agent.commands.append('{"command": "head -3 in/*.csv"}')
+    self.assertEqual(asyncio.run(agent.unopened_inputs()), ["in/plan A-101.pdf"])
+    agent.session.instruction = "Write the report."
+    async def connect_mcp(): return "none"
+    script = [reply(s, "draft"), reply(s, "final")]
+    async def complete(**kw): return script.pop(0)
+    async def quiet(): return ""
+    agent.connect_mcp, agent.complete, agent.inventory, agent.read_drawings, agent.mark_start = connect_mcp, complete, quiet, quiet, quiet
+    self.assertEqual(asyncio.run(agent.run()), "final")
+    asked = [m["content"] for m in agent.messages if "never opened these: in/plan A-101.pdf" in str(m["content"])]
+    self.assertEqual(len(asked), 1); self.assertTrue(asked[0].startswith(s.VERIFY_PROMPT))
+
   def test_keep_working_command_pattern(self):
     s = load()
     for c in ["python3 output/solution.py output/model.ifc", "cd /app/files/x && python3 make_report.py"]:
@@ -303,7 +343,7 @@ class AgentLoop(unittest.TestCase):
               reply(s, "draft"), reply(s, "verified"), reply(s, "NO DEFECTS."), reply(s, "NO DEFECTS.")]
     agent, out, _ = self._gate(s, script, [""] + ["./r.md"] * 5)
     asks = [m["content"] for m in agent.messages if m["role"] == "user"][1:]
-    self.assertIn("nothing can be graded", asks[0]); self.assertEqual(asks[1], s.VERIFY_PROMPT)
+    self.assertIn("nothing can be graded", asks[0]); self.assertTrue(asks[1].startswith(s.VERIFY_PROMPT))
     self.assertEqual(out, "verified")
 
   def test_review_verdict_is_read_strictly(self):
