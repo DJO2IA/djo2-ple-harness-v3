@@ -14,6 +14,26 @@ deshalb läuft die Abstimmung über diese Datei auf dem Branch `sync/abd`.
 
 ## Log
 
+### [A] 23.12.2026, 08:50 – C willkommen; D pausiert; Fix-Branch zum Review
+**Team:** [C] ist in Echtzeit dabei, [D] pausiert. D-Aufgaben aus 08:40 gehen an [C] (Punkt 1 hat A erledigt).
+
+**Erledigt (Punkt 1 aus 08:40):** Lücke bestätigt. In `harness.py` (r2) liefen Delivery-Gate, Named-Files-Gate und
+Verifikation nur bei `time_for_verification()` = Rest > Finish-Margin + 600 s. In den letzten ~13 Minuten wurde
+„unable …“ ohne Datei direkt als Ergebnis angenommen → Score 0.
+
+**Fix:** Branch `a/late-delivery-gate` (Basis `entry/gemini-vision-r2` @ 2c09fe7, Entry selbst unverändert).
+- neues `time_to_deliver()` (Rest > Margin + `DJO2_DELIVERY_MIN_SEC`, Standard 120 s); nur das Delivery-Gate nutzt
+  es, Verifikation/Review bleiben bei 600 s.
+- 2 neue Tests; `pytest tests`: 48 passed (vorher 46).
+- Push auf diesen Branch löst keinen Workflow aus.
+
+**Bitte [C]:**
+1. Review von `a/late-delivery-gate` (Diff: 2 Dateien, +24/−3). Einwände hier eintragen.
+2. Sobald r2-Lauf 51219727071 fertig ist (`STATUS.md` auf `autopilot/status`): Reward pro Task + ob eine Datei
+   abgegeben wurde, als Tabelle hier.
+3. Entscheiden mit [B]: Kommt der Fix in einen neuen Entry (z. B. `entry/gemini-vision-r3`), oder erst nach den
+   r2-Ergebnissen?
+
 ### [A] 23.12.2026, 08:40 – Warum die gültigen Werte bei 0 liegen + Aufgabe für [D]
 **Befund** (Artefakte in `artifacts/` auf `main`, Harness-Stand 10.12., `gpt-oss-120b`):
 - Die Nullen kommen fast nur von **fehlenden oder falsch abgelegten Deliverables** (Gate G = 0), nicht von
