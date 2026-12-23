@@ -4,7 +4,7 @@
 Runs without openai/websockets installed: minimal stubs are injected only if the real packages are missing.
 Run: python3 tests/test_agent_loop.py
 """
-import asyncio, importlib, os, sys, types, unittest
+import asyncio, importlib, json, os, sys, types, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -296,6 +296,25 @@ class AgentLoop(unittest.TestCase):
       self.assertEqual(r.returncode, 0, r.stderr)
       if size:
         self.assertEqual(Image.open(d + "/o").size, size)
+
+  def test_engineering_check_tool_is_exposed_and_fails_closed(self):
+    s = load()
+    self.assertIn("engineering_check", [t["function"]["name"] for t in s.TOOLS])
+    agent = s.Agent(Session(3600))
+    good = asyncio.run(agent.run_tool("engineering_check", {"payload": {
+        "quantities": [{"name": "load", "value": 2.5, "unit": "kN", "to_unit": "N"}],
+        "checks": [{"kind": "deflection_span", "name": "beam", "deflection": 10,
+                    "deflection_unit": "mm", "span": 6, "span_unit": "m", "limit_ratio": 250}],
+    }}))
+    result = json.loads(good)
+    self.assertTrue(result["ok"])
+    self.assertEqual(result["quantities"][0]["converted_value"], 2500)
+    bad = asyncio.run(agent.run_tool("engineering_check", {"payload": {
+        "quantities": [{"name": "bad", "value": 1, "unit": "kN", "to_unit": "m"}],
+    }}))
+    result = json.loads(bad)
+    self.assertFalse(result["ok"])
+    self.assertIn("dimension mismatch", result["errors"][0]["error"])
 
   def test_submission_yaml(self):
     with open(os.path.join(ROOT, "submission.yaml")) as f:
