@@ -8,12 +8,15 @@ refuses a tool loop whose thought signatures were removed (ci/sanitize_proxy.py 
 
 Budget 0 means free tier: only models Google lists with a free tier, and a small number of requests.
 """
-import http.client, json, os, sys, threading, time
+import http.client, json, os, re, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # USD per million tokens (input, output), read 23.12.2026; check https://ai.google.dev/gemini-api/docs/pricing before a paid run
 PRICES = {"gemini-4-neon": (3.0, 15.0), "gemini-4-hydrogen": (1.5, 7.5)}
 FREE_TIER = {"gemini-4-hydrogen"}
+# A picture is billed by its tokens, not by its base64 text. Meant as an upper bound per picture; compare it with the usage of the first real call.
+IMAGE_TOKENS = 6000
+IMAGE_DATA = re.compile(rb"data:image/[a-z+.-]+;base64,[A-Za-z0-9+/=]+")
 DEAD_FILE = os.environ.get("SHIM_DEAD_FILE", "/tmp/shim.dead")
 
 
@@ -39,7 +42,8 @@ class Budget:
       out = int(req.get("max_completion_tokens") or req.get("max_tokens") or 65536)
     except (ValueError, TypeError, AttributeError):
       out = 65536
-    worst = self.cost(len(body) / 3, out)  # at least 3 bytes of JSON per token
+    text, pictures = IMAGE_DATA.subn(b"", body)
+    worst = self.cost(len(text) / 3 + pictures * IMAGE_TOKENS, out)  # at least 3 bytes of JSON per token
     with self.lock:
       why = None
       if self.sent >= self.requests:

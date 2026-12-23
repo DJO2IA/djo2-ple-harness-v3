@@ -212,6 +212,7 @@ VERIFY_PROMPT = """Before this answer is accepted, run one verification pass (DJ
 # directory. A summary or an apology without any written file scores 0 (dev run 51101613743: "I'm sorry, but I'm not able
 # to provide ..." after two reviews named the untouched stub). Sent back at most DELIVERY_NUDGES times, while time is left.
 DELIVERY_NUDGES = int(os.environ.get("DJO2_DELIVERY_NUDGES", "2"))
+EMPTY_TURNS = 5  # consecutive empty turns that end a run while plenty of time is left; 2 when it is short
 DELIVERY_MARK = "/tmp/.djo2_start"
 DELIVERY_PROMPT = """The task is not done: no file in the work directory has been created or changed since you started{extra}, so \
 nothing can be graded and the score would be 0. Do not apologise and do not stop. Produce a minimal but valid version of \
@@ -1016,6 +1017,7 @@ class Agent:
     self.container_note = ""  # tools of the task container, for author and reviewer
     self.new_images: list[dict[str, Any]] = []  # image parts to send after this turn's tool results
     self.images_ok = VISION  # False once the endpoint refuses images
+    self.image_refusals = 0  # refusals since the endpoint last accepted a request with a picture
     self.delivery_nudges = 0  # answers sent back because nothing was written
     self.scripts: dict[str, str] = {}  # python scripts in the work directory that ran once -> ok | failed | unknown
     self.context_window: int | None = None  # learned from a context-full error
@@ -1138,7 +1140,16 @@ class Agent:
                 ),
             })
             continue
-        if visible(reply.text) or nudges >= 2:
+        long = self.time_for_verification()
+        if not visible(reply.text) and nudges >= EMPTY_TURNS and long and self.delivery_nudges < DELIVERY_NUDGES:
+          # DJO²: several empty turns (hidden reasoning used up the output, a malformed call) must not end a long task that has delivered nothing
+          missing = await self.nothing_written()
+          if missing is not None:
+            self.delivery_nudges, nudges = self.delivery_nudges + 1, 0
+            await self.session.log(f"DJO² delivery gate {self.delivery_nudges}: empty turns and nothing written yet")
+            self.messages.append({"role": "user", "content": DELIVERY_PROMPT.format(extra=missing)})
+            continue
+        if visible(reply.text) or nudges >= (EMPTY_TURNS if long else 2):
           return text or self.session.final_message
         nudges += 1  # only consecutive empty turns end the run
         self.messages.append({
@@ -1247,6 +1258,8 @@ class Agent:
     if result.get("exit_code") != 0 or result.get("timed_out"):
       if path in self.scripts:
         self.scripts[path] = "failed"
+        # keep the failing text too: a script edited afterwards may be repaired, and only this one is known to be broken
+        await self.session.exec(f"cp -p {shlex.quote(path)} {shlex.quote(KEEP_DIR + path + '.failed')}", 30)
       return
     copy = shlex.quote(KEEP_DIR + path)
     r = await self.session.exec(f"mkdir -p {shlex.quote(posixpath.dirname(KEEP_DIR + path))} && cp -p {shlex.quote(path)} {copy}", 60)
@@ -1263,7 +1276,9 @@ class Agent:
     for path, state in self.scripts.items():
       here, copy = shlex.quote(path), shlex.quote(KEEP_DIR + path)
       parses = "python3 -c 'import sys; compile(open(sys.argv[1], \"rb\").read(), sys.argv[1], \"exec\")' " + here
-      broken = "true" if state == "failed" else f"! {parses} 2>/dev/null"
+      broken = f"! {parses} 2>/dev/null"
+      if state == "failed":
+        broken = f"{{ cmp -s {here} {shlex.quote(KEEP_DIR + path + '.failed')} || {broken}; }}"
       # a deleted script was removed on purpose: leave it
       r = await self.session.exec(
           f"[ -f {here} ] && [ -f {copy} ] && ! cmp -s {here} {copy} && {broken} && cp -p {copy} {here} && echo restored", 60)
@@ -1341,6 +1356,10 @@ class Agent:
     reserve = (
         0 if left is None else left - max(5, taskbridge.time_share(left, 30))
     )
+    # DJO²: seconds are left, so they go into the summary and not into hidden reasoning
+    effort = self.effort
+    if effort:
+      self.effort = {"reasoning_effort": "low"}
     try:
       text = visible(
           (
@@ -1349,6 +1368,8 @@ class Agent:
       )
     except (CutOff, openai.OpenAIError, OutOfTime):
       text = ""
+    finally:
+      self.effort = effort
     return text or self.session.final_message
 
   async def connect_mcp(self) -> str:
@@ -1490,6 +1511,8 @@ class Agent:
         if reply.finish is None:
           raise StreamCut("the stream ended without a finish reason")
         await self.record(reply)
+        if self.image_refusals and any(map(has_image, self.messages)):
+          self.image_refusals = 0
         return reply
       except openai.APIStatusError as exc:
         if exc.status_code == 400 and await self.remedy(str(exc)):
@@ -1573,6 +1596,13 @@ class Agent:
     """Falls back to text only when the endpoint refuses images. True if there were images to remove."""
     if not self.images_ok or not IMAGE_REFUSED.search(error) or not any(map(has_image, self.messages)):
       return False
+    # DJO²: one unusable picture must not blind the agent for hours. First take out only the newest one; a second refusal
+    # before any picture was accepted again means the endpoint takes none.
+    if not self.image_refusals:
+      self.image_refusals = 1
+      n = max(i for i, m in enumerate(self.messages) if has_image(m))
+      self.messages[n] = without_image(self.messages[n])
+      return True
     self.images_ok = False
     self.messages = [without_image(m) if has_image(m) else m for m in self.messages]
     return True

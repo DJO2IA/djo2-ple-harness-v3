@@ -242,6 +242,15 @@ class AgentLoop(unittest.TestCase):
     asyncio.run(agent.keep_working_version())
     self.assertEqual(get("a.py"), "print(2)\n")
 
+  def test_keep_working_keeps_a_repair_that_was_not_run_again(self):
+    s = load(); agent, put, get = self._box(s)
+    put("a.py", "print(1)\n"); asyncio.run(agent.bash("python3 a.py"))
+    put("a.py", "raise SystemExit(1)\n"); asyncio.run(agent.bash("python3 a.py"))
+    put("a.py", "print(2)\n"); asyncio.run(agent.keep_working_version())
+    self.assertEqual(get("a.py"), "print(2)\n")
+    put("a.py", "print(\n"); asyncio.run(agent.keep_working_version())  # the repair does not parse
+    self.assertEqual(get("a.py"), "print(1)\n")
+
   def test_keep_working_command_pattern(self):
     s = load()
     for c in ["python3 output/solution.py output/model.ifc", "cd /app/files/x && python3 make_report.py"]:
@@ -315,7 +324,13 @@ class AgentLoop(unittest.TestCase):
     asyncio.run(agent.compact())
     self.assertEqual(sum(map(s.has_image, agent.messages)), s.KEEP_IMAGES)
     self.assertFalse(agent.drop_images("max_tokens is too large"))
-    self.assertTrue(asyncio.run(agent.remedy("this model does not support image input")))
+    refused = "this model does not support image input"
+    self.assertTrue(asyncio.run(agent.remedy(refused)))                       # first refusal: only the newest picture goes
+    self.assertEqual(sum(map(s.has_image, agent.messages)), s.KEEP_IMAGES - 1); self.assertTrue(agent.images_ok)
+    async def stream(*a, **k): return reply(s, "ok")
+    agent.stream = stream; asyncio.run(agent.complete())                      # accepted again: the count starts over
+    self.assertEqual(agent.image_refusals, 0)
+    self.assertTrue(asyncio.run(agent.remedy(refused))); self.assertTrue(asyncio.run(agent.remedy(refused)))
     self.assertEqual(sum(map(s.has_image, agent.messages)), 0)
     self.assertIn("takes no images", asyncio.run(agent.view_image("a.png")))
 
@@ -363,6 +378,40 @@ class AgentLoop(unittest.TestCase):
       txt = f.read()
     self.assertIn("model_api: google-cloud/", txt)
     self.assertTrue(os.path.exists(os.path.join(ROOT, "LICENSE")))
+
+
+class EmptyTurnsAndFinish(unittest.TestCase):
+  def agent(self, s, left, script, written):
+    agent = s.Agent(Session(left)); efforts = []
+    async def connect_mcp(): return "none"
+    async def nothing_written(): return None if written() else ""
+    async def complete(**kw):
+      efforts.append(dict(agent.effort)); return script.pop(0)
+    agent.connect_mcp, agent.nothing_written, agent.complete = connect_mcp, nothing_written, complete
+    return agent, efforts
+
+  def test_empty_turns_do_not_end_a_long_task_without_a_delivery(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0")
+    script = [reply(s) for _ in range(4)] + [reply(s, "done")]
+    agent, _ = self.agent(s, 6 * 3600, script, lambda: len(script) == 0)
+    self.assertEqual(asyncio.run(agent.run()), "done")
+    # an endpoint that never says anything still ends the run
+    agent, _ = self.agent(s, 6 * 3600, [reply(s) for _ in range(60)], lambda: False)
+    self.assertEqual(asyncio.run(agent.run()), "")
+    self.assertEqual(agent.delivery_nudges, s.DELIVERY_NUDGES)
+
+  def test_empty_turns_end_quickly_when_time_is_short(self):
+    s = load(DJO2_VERIFY="0", DJO2_REVIEWS="0"); script = [reply(s) for _ in range(10)]
+    agent, _ = self.agent(s, 300, script, lambda: False)
+    asyncio.run(agent.run()); self.assertEqual(len(script), 7)
+
+  def test_last_summary_does_not_spend_its_seconds_on_reasoning(self):
+    s = load(); agent, efforts = self.agent(s, 100, [reply(s, "summary")], lambda: True)
+    before = dict(agent.effort)
+    self.assertEqual(asyncio.run(agent.finish("Time is almost up.")), "summary")
+    self.assertEqual(efforts, [{"reasoning_effort": "low"}]); self.assertEqual(agent.effort, before)
+    agent, efforts = self.agent(s, 100, [reply(s, "summary")], lambda: True); agent.effort = {}
+    asyncio.run(agent.finish("x")); self.assertEqual(efforts, [{}])
 
 
 if __name__ == "__main__":

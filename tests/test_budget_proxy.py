@@ -66,6 +66,15 @@ class BudgetTest(unittest.TestCase):
     self.assertEqual(codes, [200, 402]); self.assertEqual(got, [sent])
     px.shutdown(); up.shutdown(); px.server_close(); up.server_close()
 
+  def test_pictures_are_held_as_picture_tokens_not_as_base64_text(self):
+    b = self.make("gemini-4-neon", 20.0, 10)
+    def body(n, text=""):
+      part = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "A" * 1_000_000}}
+      return json.dumps({"max_completion_tokens": 64000, "messages": [{"role": "user", "content": [part] * n + [{"type": "text", "text": text}]}]}).encode()
+    held = b.admit(body(8))[1]
+    self.assertLess(held, 1.2); self.assertGreaterEqual(held, b.cost(8 * B.IMAGE_TOKENS, 64000))
+    self.assertGreater(b.admit(body(0, "x" * 3_000_000))[1], 3.0)  # long text is still charged in full
+
 
 if __name__ == "__main__":
   unittest.main()
