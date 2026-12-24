@@ -1,0 +1,37 @@
+MEMORANDUM
+
+TO: Callaway Land Partners
+FROM: [Your Engineering Firm/Title]
+DATE: October 31, 2026
+SUBJECT: Review of Emergency Spillway and Detention Basin Design (Sheet C-9) for Desert Sage Ranch Phase 3
+
+Dale,
+
+This memo provides a comprehensive review of the emergency spillway (Weir) and associated detention basin details on Sheet C-9 of the Phase 3 improvement plans, addressing comment G-4. The review cross-referenced the design drawings against the Master Drainage Study, Storm Drain HGL Calculations, and the CCRFCD Master Drainage Study Acceptance Letter.
+
+**1. Freeboard, Sizing Calculations, and Apron Details (Response to G-4)**
+
+The design specifications for the emergency spillway and basin meet all applicable minimum requirements established by the Clark County Regional Flood Control District (CCRFCD) standards.
+
+*   **Freeboard Dimensioning:** The calculated freeboard between the 100-year, 24-hour Water Surface Elevation (WSEL) of 2,857.91 ft (Source: DSR_Ph3_Improvement_Plans_C1-C9.pdf) and the Top-of-Berm Elevation of 2,859.20 ft (Source: DSR_Ph3_Improvement_Plans_C1-C9.pdf) is **1.29 ft**. This dimension satisfies the CCRFCD minimum freeboard requirement of 1.0 ft (Source: DSR_Ph3_Improvement_Plans_C1-C9.pdf).
+*   **Spillway Sizing:** The emergency spillway (Weir) crest elevation is set at **2,858.50 ft** (Source: DSR_Ph3_Improvement_Plans_C1-C9.pdf), which is 0.71 ft above the 100-year WSEL. The weir dimensions are **20 ft** (Length) $\times$ **6 ft** (Width). The structural composition is specified as a 12″ $\times$ 18″ articulated concrete block over geotextile filter fabric (Source: DSR_Ph3_Improvement_Plans_C1-C9.pdf).
+*   **Apron Details:** The downstream apron consists of **15 ft** $\times$ **20 ft** of grouted rip-rap with a $D_{50}$ of **12″** (Source: DSR_Ph3_Improvement_Plans_C1-C9.pdf). The apron terminates at an elevation of **2,853.00 ft** (Source: DSR_Ph3_Improvement_Plans_C1-C9.pdf), which extends to the natural grade beyond the berm.
+*   **Sizing Calculations:** The detention storage capacity required for Phase 3, calculated using the 100-year, 24-hour design storm, was fixed and accepted at **6.4 acre-feet** (Source: DSR_Ph3_Improvement_Plans_C1-C9.pdf and FCD_MDS_Acceptance_Letter.pdf). The associated trunk storm drain hydraulic performance has been verified through HGL calculations (Source: DSR_Ph3_StormDrain_HGL.xlsx), showing the hydraulic grade line remains adequately below structure rims.
+
+**2. Impact on Accepted Master Study (Amendment Trigger)**
+
+The current design specifications do not necessitate a formal amendment to the Master Drainage Study. The Phase 3 improvement plan details and basin notes are consistent with the fixed detention volume allocation of **6.4 acre-feet** and the shared outfall cap of **Q100 $\le$ 78 cfs** as accepted by the District in February 2022 (Source: FCD_MDS_Acceptance_Letter.pdf).
+
+**3. Basin Notes and Spillway Detail on Revised C-9**
+
+The basin notes and spillway detail on the revised Sheet C-9 confirm that the emergency spillway serves as the primary overflow mechanism, designed to pass flows exceeding the 100-year, 24-hour storage capacity. The design relies on the overflow path being directed to a downstream open swale in Common-Area Parcel "E," exiting at the Windmill Ln. gutter line (Source: DSR_Ph3_Improvement_Plans_C1-C9.pdf).
+
+**4. Overflow Termination Point**
+
+Once the overflow leaves the berm, the discharge is routed to a downstream open swale located in Common-Area Parcel "E" and exits at the Windmill Ln. gutter line (Source: DSR_Ph3_Improvement_Plans_C1-C9.pdf). Additionally, the peak flow discharged through the shared outfall system exits at the southwest corner of the site via the shared outfall (Source: DSR_Ph3_Improvement_Plans_C1-C9.pdf and Appendix E).
+
+In summary, the emergency spillway design, sizing, and apron details meet the requirements of comment G-4 and are consistent with the accepted design constraints of the Master Drainage Study.
+
+Sincerely,
+
+[Your Name/Title]
