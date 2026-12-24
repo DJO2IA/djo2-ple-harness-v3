@@ -1,0 +1,48 @@
+THELBRIDGE PROJECT MANAGEMENT SERVICES
+500 South High Street, Suite 720, Columbus, OH 43215  |  (614) 555-0125  |  thelbridgepm.com
+
+**VERIFICATION MEMORANDUM**
+
+**To:** Adrian Vance, Project Engineer, Thelbridge Project Management Services
+**From:** Rahul Nimkar, Geotechnical Reviewer, Thelbridge Project Management Services
+**Date:** July 09, 2026
+**CC:** Rachel Marlbeck, Project Owner Representative
+**Subject:** Item 051: Block C Spread Footings and Long-Term Settlement Verification
+
+**1. PURPOSE**
+This memorandum provides the geotechnical review and verification of Item 051 on the Package A Verification Register. Item 051 covers the performance and long-term settlement characteristics of the clay beneath the Block C spread footings. The objective is to determine the acceptability of the observed settlement against the project's design limits.
+
+**2. DOCUMENTS REVIEWED**
+*   Thelbridge Verification Register — Package A (File: `Birchwood/PackageA/00_Program/Thelbridge_Verification_Register_PkgA.xlsx`)
+*   Geotechnical Index Test Data (File: `Birchwood/PackageA/01_Geotech/Geotech_Index_Test_Data.xlsx`)
+*   Consolidation Test Data VMT-2025-0109-CON (File: `Birchwood/PackageA/01_Geotech/Consolidation_Test_Data_D2435.xlsx`)
+*   Settlement Monitoring Records — Block C (File: `Birchwood/PackageA/05_Field/Settlement_Monitoring_BlockC.xlsx`)
+*   Calculation CB-GEO-007 (File: `Birchwood/PackageA/02_Structural/Calcs/CB-GEO-007_Settlement_BlockC.xlsx`)
+*   Sheet S-102 Rev.4 (File: `Birchwood/PackageA/02_Structural/Drawings/S-102_Basement_Levels_Drainage_Joint_Layout.pdf`)
+
+**3. BASIS OF REVIEW**
+The review is based on the project's design requirements specified in the Geotechnical Investigation Report, specifically the consolidation test data for the underlying clay layer. The governing criteria applied include:
+1.  Maximum Allowable Total Settlement (Specified in `Reference Values` A27): 1.0 inch.
+2.  Maximum Allowable Differential Settlement (Specified in `Reference Values` A28): 0.5 inch.
+3.  Governing geotechnical parameters: Compression index ($C_c = 0.28$), Initial void ratio ($e_0 = 0.92$), and Preconsolidation pressure ($\sigma'_p = 1,900$ psf).
+
+**4. FINDINGS**
+*   **Finding 4.1 (Observed Settlement):** The settlement monitoring records indicate a cumulative settlement measurement for Block C recorded on 06/26/2026 of 0.61 inches.
+*   **Finding 4.2 (Total Settlement Compliance):** The observed cumulative settlement of 0.61 inches is less than the specified total settlement tolerance of 1.0 inch. This confirms compliance with the total settlement constraint.
+*   **Finding 4.3 (Differential Settlement Compliance):** The submitted documentation only provides a single cumulative settlement value (0.61 in). Specific differential settlement readings required to confirm compliance with the 0.5 inch differential tolerance are not provided in the scope of the submitted record.
+
+**5. CONCLUSION AND RECOMMENDATION**
+Based on the geotechnical data provided, the observed long-term settlement is acceptable against the total settlement limit. However, the lack of differential settlement data limits the full verification of the site's structural integrity criteria.
+
+**Disposition:**
+Item 051 is **VERIFIED** as compliant with the total settlement criteria. It may be closed.
+**Action Required:** The Contractor, in conjunction with the Structural Engineer, is requested to provide any future differential settlement readings if the current readings suggest non-uniform movement across the Block C spread footings.
+
+**Geotechnical Reviewer Signature:** _________________________
+Rahul Nimkar
+Thelbridge Project Management Services
+
+**Project Engineer Acknowledgment:** _________________________
+Adrian Vance
+Thelbridge Project Management Services
+CC: Rachel Marlbeck

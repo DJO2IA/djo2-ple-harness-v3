@@ -1,0 +1,46 @@
+MEMORANDUM
+
+TO: Callaway Land Partners
+FROM: [Engineer Name/Firm]
+DATE: October 31, 2026
+SUBJECT: Status Update and Required Actions for Desert Sage Ranch Phase 3 Landscape Resubmittal
+
+Dear Callaway Land Partners,
+
+This memorandum outlines the status of the Phase 3 landscape revision and the feasibility of meeting the requested November 30, 2026, resubmittal date to Yeoman.
+
+### Feasibility of Resubmittal Date
+
+Based on the current project status and required design revisions, **we cannot commit to the November 30, 2026, resubmittal date.** The following critical items must be addressed before we can establish a firm, achievable resubmittal timeline:
+
+**1. External Dependency Blockers:**
+We are awaiting two critical pieces of information:
+a. Client direction regarding the amenity scope for Parcel A.
+b. Confirmation and operative map presentation date from Planner Odette Marchetti.
+
+### Required Design Revisions (L-4 Street Tree Revision)
+
+We have reviewed the current landscape sheets against Clark County Code Title 30 and identified a critical compliance deficiency that must be corrected:
+
+**1. Street Tree Count (Windmill Ln.):**
+The current plan for Windmill Ln. (2,560 linear feet of dedicated frontage) lists only 64 street trees. The Clark County standard (Title 30) requires a minimum of 1 tree per 20 linear feet. To meet this hard constraint, the street tree count for this frontage must be revised to a minimum of 128 trees.
+
+**2. Compliance Documentation (Sheet L-1):**
+The General Landscape Notes on Sheet L-1 must be revised to explicitly detail the functional turf classification and the required conversion plan for nonfunctional turf at Parcel A, as mandated by Title 30 sec. 30.64.030(j).
+
+### Immediate Action Required
+
+The immediate priorities are to address the external blockers (as listed above) and implement the following design corrections:
+
+1.  **Design Fix:** Increase the street tree count on Windmill Ln. from 64 to 128 and ensure proper plant distribution across the frontage.
+2.  **Compliance Fix:** Update Sheet L-1 General Landscape Notes to incorporate the required functional turf documentation.
+
+Once these design corrections are complete and we have received direction from you regarding Parcel A and confirmation from Planner Marchetti, we will be able to provide a revised and accurate resubmittal schedule.
+
+Please let us know how you would like to proceed.
+
+Sincerely,
+
+[Your Signature/Name]
+[Your Title]
+[Your Firm]

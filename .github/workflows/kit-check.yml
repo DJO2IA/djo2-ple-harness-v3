@@ -4,7 +4,7 @@
 name: kit-check
 on:
   push:
-    branches: [main, entry/gemini-vision, entry/gemini-vision-r2]
+    branches: [main, entry/gemini-vision, entry/gemini-vision-r2, entry/final-20261224]
   workflow_dispatch:
     inputs:
       mode:

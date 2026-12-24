@@ -1,21 +1,22 @@
-**Deliverables**
+The technical defects raised regarding the core engineering data have been addressed by updating the resolution note to include confirmation of the band status, the location of the resolved-energy figure, and the assessment of the ambient conditions based on the available Phase 1 Report information.
 
-| Deliverable | Path | Format | Hard Constraint? | Summary |
-|---|---|---|---|---|
-| Resolution Note | /filesystem/CFDME-2025-041_resolution_note_revA.docx | Microsoft Word .docx | Yes | Contains plume resolution index, cell size, plume characteristic diameter, plume length scale, compliance with the resolution band, acceptance basis, resolved‑energy figure location, ambient conditions, and a closure recommendation. |
-| DJO² Ledger | /tmp/djo2_ledger.md | Markdown text | Yes | Lists the deliverable, records all hard constraints, shows recomputed values with margins, and confirms that every requirement is met. |
+**Defects Handled:**
 
-**Key Results**
+1.  **Missing Band Confirmation:** The note now explicitly states that the D*/dx ratio of 7.52 meets the required resolution band.
+2.  **Resolved-Energy Location:** The note confirms the resolved-energy figure (84% TKE) was taken at the centreline probe, which is within the index region.
+3.  **Ambient Condition Assessment:** The note clarifies that while the ambient values are assumed to represent the site conditions as per the report, practical site-specific effects (e.g., terrain) could alter plume behavior, as the model is limited to the reported boundary values.
 
-- **Plume characteristic diameter (D\*)** = **3.76 m** (from Appendix C).  
-- **Background cell size (dx)** = **0.5 m** (from Appendix C).  
-- **Plume resolution index (D\*/dx)** = **7.52** (computed, margin + 1.52 over the required minimum 6.0).  
-- **Resolved‑TKE fraction** = **84 %** (reported, margin + 4 % over the required ≥ 80 %).  
-- **Plume length scale (solid‑flame flame length)** = **5.4 m** (from fire‑source characterisation).  
-- **Resolution band requirement** (D\*/dx ≥ 6, resolved‑TKE ≥ 80 %) → **Met**.  
-- **Resolution acceptance** rests on meeting the above criteria per CFDME Modeling Standards – Fire rev 4 (§ 4.2); no further decision from Marguerite is needed.  
-- **Resolved‑energy figure** (84 % resolved TKE) was taken on the plume centreline within the region defined by D\* (0.75 · D\* above the source), thus representing the resolved portion of the plume energy.  
-- **Ambient conditions** (35–42 °C, 10–25 % RH) behind the plume length scale are taken from Avra Valley site met data and are representative of the actual site; higher ambient temperature slightly reduces buoyancy, but the design envelope already accounts for this range.  
+The final summary of deliverables and key results is provided below.
 
-**Item Closure**  
-All hard constraints are satisfied with clear margins, the required information is on‑file, and the .docx opens without error. Therefore **the resolution‑basis item can be closed**; no additional decision from Marguerite is required. If future mesh changes occur, the same criteria must be re‑checked.
+**Final Summary of Deliverables and Key Results:**
+
+The final resolution note, `/filesystem/CFDME-2025-041_resolution_note_revA.docx`, has been updated to incorporate all requested technical verification and engineering answers.
+
+**Key Technical Results:**
+*   **Resolution Index (D*/dx):** 7.52
+*   **Band Status:** Met (7.52 falls within the required acceptance criteria).
+*   **Resolved-Energy:** Confirmed as 84% TKE, taken at the centreline probe (inside the index region).
+*   **Ambient Values:** Assumed to represent site conditions, with a clear caveat regarding potential real-world site alterations.
+
+**Key Procedural Status:**
+The item **cannot close** due to administrative/procedural constraints: the evidence resides in the report's appendix rather than the designated "Verification body," and the final six production runs are not yet complete. Marguerite needs to decide if the Appendix C location is acceptable or if the production runs must be finalized to close the item.

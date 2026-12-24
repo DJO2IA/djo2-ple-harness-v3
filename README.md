@@ -37,8 +37,11 @@ reference implementation.
 `view_image` shows it any image or pdf page of the task container, whole or zoomed into a region. Text-only models
 (gpt-oss, GLM) still work: they get the OCR text of the drawings instead.
 
-The committed `artifacts/` were produced earlier with `google-cloud/gpt-oss-120b` and an older version of this harness,
-on 15 of the 29 dev tasks. They do not show what the current model and harness score.
+The committed `artifacts/` were produced by `eval/run.py` with this harness code (commit `2c09fe7`) and the open model `gemma-4-e4b`,
+served locally by llama.cpp; the same local model was the judge. They cover 21 of the 29 public dev tasks: 11 hold a gradable
+deliverable, 10 ended without one, 8 tasks have no result. For each task the first recorded result is kept, never the best one.
+Only `model_api` in `submission.yaml` changed afterwards. The artifacts do not show what `gemini-4-neon` scores with this harness:
+we have not measured that model ourselves.
 
 ## Rules compliance
 
