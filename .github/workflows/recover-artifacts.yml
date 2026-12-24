@@ -1,0 +1,55 @@
+# Copyright 2026 Ta-Yoshua Lubuimi (DJO² IA). Licensed under the Apache License, Version 2.0.
+# Rebuilds artifacts/ of a finished full run from its per-task uploads, one model per branch, with the official kit.
+# Rule, fixed before any score was compared: the FIRST upload of a task that holds a result of its own. Never the best one.
+name: recover-artifacts
+on:
+  push: { branches: ["ci/recover-artifacts-*"] }
+permissions: { contents: write, actions: read }
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { model: gemma-4-e4b, run: 51219227021 }
+          - { model: gpt-oss-20b, run: 51219727071 }
+    env: { GH_TOKEN: "${{ github.token }}", MODEL: "${{ matrix.model }}", RUN: "${{ matrix.run }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools }
+      - uses: actions/checkout@v4
+        with: { path: entry, ref: 2c09fe7180deb8f35d4cf436a674f3ae21362235, fetch-depth: 0 }
+      - uses: actions/checkout@v4
+        with: { repository: google-research/ple, path: kit }
+      - uses: astral-sh/setup-uv@v6
+      - name: Rebuild from the first own result of every task
+        run: |
+          set -euo pipefail
+          rm -rf entry/artifacts
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?per_page=100" --jq '.artifacts[]|[.created_at,.id,.name]|@tsv' | sort > list.tsv
+          grep -oP '^- id: \K\S+' kit/eval/dev_set.yaml > tasks.txt; test "$(wc -l < tasks.txt)" = 29
+          : > trees.txt; : > missing.txt
+          while read -r -u 3 t; do
+            got=
+            while IFS=$'\t' read -r at id name; do
+              rm -rf dl a.zip; mkdir dl
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > a.zip && unzip -q a.zip -d dl || continue
+              A=$(find dl -type d -name artifacts | head -1); [ -n "$A" ] || continue
+              if tree=$(python3 tools/ci/recover_artifacts.py "$A" "$t" "$MODEL"); then
+                (cd kit && uv run python -m kit artifacts ../entry --from "../$A" >/dev/null); echo "$tree" >> trees.txt; echo "$t: upload of $at"; got=1; break
+              fi
+            done < <(awk -F'\t' -v n="task-$t" '$3==n' list.tsv)
+            [ -n "$got" ] || { echo "$t" >> missing.txt; echo "$t: NO own result"; }
+          done 3< tasks.txt
+          sort -u trees.txt | tee uniq.txt; test "$(wc -l < uniq.txt)" = 1
+          echo "missing: $(tr '\n' ' ' < missing.txt)"
+          (cd kit && uv run python -m kit artifacts ../entry) || true
+          du -sh entry/artifacts; find entry/artifacts -type f | wc -l
+      - name: Commit to a branch named after the run
+        working-directory: entry
+        run: |
+          git config user.name "DJO2 IA"; git config user.email "s4ztz4bnf6@users.noreply.github.com"
+          git add -A artifacts && git commit -qm "Dev artifacts of run $RUN ($MODEL): first own result of every task, nothing from other runs"
+          git push -q --force origin "HEAD:refs/heads/results/clean-$MODEL-$RUN"
